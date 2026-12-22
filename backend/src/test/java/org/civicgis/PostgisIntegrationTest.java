@@ -205,9 +205,9 @@ class PostgisIntegrationTest {
         var empty = annotations.get(id, 1);
         assertThat(empty.version()).isZero();
         assertThat(empty.nextUnmarked()).isEqualTo(2);
-        var input = new Input("confirmed", List.of(901000001L, 901000002L), "路口", 0);
+        var input = new Input("confirmed", List.of(901000001L), "路口", 0);
         var saved = annotations.save(id, 1, input);
-        assertThat(saved.roads()).hasSize(2);
+        assertThat(saved.roads()).hasSize(1);
         assertThat(saved.roads().get(0).snapshotAt()).isNotNull();
         assertThat(saved.roads().get(0).changed()).isFalse();
         assertThat(annotations.get(id, 1).note()).isEqualTo("路口");
@@ -217,10 +217,14 @@ class PostgisIntegrationTest {
         assertThatThrownBy(() -> annotations.get(id, 3)).hasMessageContaining("404");
         assertThatThrownBy(() -> annotations.save(id, 1, new Input("confirmed", List.of(), "", 1)))
                 .hasMessageContaining("400");
-        assertThatThrownBy(() -> annotations.save(id, 1, new Input("confirmed", List.of(901000001L, 901000001L), "", 1)))
+        assertThatThrownBy(() -> annotations.save(id, 1, new Input("confirmed", List.of(901000001L, 901000002L), "", 1)))
                 .hasMessageContaining("400");
-        var updated = annotations.save(id, 1, new Input("uncertain", List.of(), "", 1));
-        assertThat(updated.version()).isEqualTo(2);
+        assertThatThrownBy(() -> annotations.save(id, 1, new Input("missing", List.of(901000001L), "", 1)))
+                .hasMessageContaining("400");
+        var replaced = annotations.save(id, 1, new Input("confirmed", List.of(901000002L), "", 1));
+        assertThat(replaced.roads()).extracting(road -> road.id()).containsExactly(901000002L);
+        var updated = annotations.save(id, 1, new Input("uncertain", List.of(), "", 2));
+        assertThat(updated.version()).isEqualTo(3);
         assertThat(updated.roads()).isEmpty();
         assertThat(jdbc.sql("SELECT count(*) FROM civic.annotation_road WHERE track_id=:id")
                 .param("id", id).query(Integer.class).single()).isZero();

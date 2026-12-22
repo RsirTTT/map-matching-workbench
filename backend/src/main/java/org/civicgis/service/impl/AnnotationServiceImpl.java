@@ -2,7 +2,6 @@ package org.civicgis.service.impl;
 
 import org.civicgis.dto.Annotation.RangeInput;
 import org.civicgis.dto.Annotation.RangeResult;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.civicgis.dto.Annotation.Input;
@@ -46,9 +45,8 @@ public class AnnotationServiceImpl implements AnnotationService {
     public Result save(long trackId, int pointNo, Input input) {
         var ids = input.roadIds();
         if (!Set.of("confirmed", "uncertain", "missing").contains(input.status())
-                || input.status().equals("confirmed") == ids.isEmpty()
-                || new HashSet<>(ids).size() != ids.size()) {
-            throw Rules.bad("确认路段时请选择不同的道路，其他状态不能绑定道路");
+                || ids.size() != ("confirmed".equals(input.status()) ? 1 : 0)) {
+            throw Rules.bad("确认路段时必须选择一条道路，其他状态不能绑定道路");
         }
         find(trackId, pointNo);
         if (mapper.save(trackId, pointNo, input) != 1) {

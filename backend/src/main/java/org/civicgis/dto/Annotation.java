@@ -10,7 +10,7 @@ import java.util.List;
 public final class Annotation {
     private Annotation() {}
 
-    public record Input(@NotNull String status, @NotNull @Size(max = 8) List<@NotNull @Positive Long> roadIds,
+    public record Input(@NotNull String status, @NotNull @Size(max = 1) List<@NotNull @Positive Long> roadIds,
                         @NotNull @Size(max = 500) String note, @NotNull @PositiveOrZero Integer version) {}
 
     public record Road(long id, String name, OffsetDateTime snapshotAt, boolean changed) {}

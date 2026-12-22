@@ -8,7 +8,7 @@
       @selection="emit('selection', $event)" @range="emit('range', $event)"
       @saved="finishRange" @cancel="closeRange" />
     <template v-else>
-      <p class="muted">点击地图上的路段选中，再点取消。路口可多选，最多 8 条。</p>
+      <p class="muted">每个点只选一条路段。点击其他路段可替换，再点已选路段可取消。</p>
       <p v-if="loading" role="status">正在读取标注…</p>
       <p v-if="error" role="alert" class="error">{{ error }}</p>
       <button v-if="error" type="button" class="link-button" @click="reload">重新加载</button>
@@ -29,16 +29,16 @@
           </div>
           <template v-if="status === 'confirmed'">
             <p v-if="!roads.length" class="muted">请在地图上选择实际经过的道路。</p>
+            <p v-if="roads.length > 1" class="muted">旧标注包含多条路段，请选定一条或改为无法判断。</p>
             <button v-for="road in roads" :key="road.id" class="road" type="button" @click="toggleRoad(road)">
               <span>{{ road.name || '未命名道路' }} · #{{ road.id }}
                 <small v-if="road.changed">路段几何已变化，请重新核对</small>
               </span>
-              <span aria-hidden="true">×</span>
+              <span>{{ roads.length > 1 ? '选定' : '×' }}</span>
             </button>
-            <p v-if="roads.length === 8" class="muted">已达上限，请先移除一条。</p>
           </template>
           <label>备注（可选）
-            <textarea rows="3" maxlength="500" v-model="note" placeholder="例如：路口两段都可接受"></textarea>
+            <textarea rows="3" maxlength="500" v-model="note" placeholder="例如：转弯后进入辅路"></textarea>
           </label>
           <button type="button" class="button primary" :disabled="!valid" @click="save">
             {{ saving ? '保存中…' : pointNo === total ? '保存最后一点' : '保存并下一点' }}
@@ -58,7 +58,7 @@
 <script setup>
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import AnnotationRange from './AnnotationRange.vue'
-import { lastContinuousPoint } from '../utils/annotation.js'
+import { lastContinuousPoint, toggleAnnotationRoad, canReuseAnnotation } from '../utils/annotation.js'
 import { latestRequest } from '../api/http.js'
 import { getAnnotation, saveAnnotation } from '../api/annotations.js'
 
@@ -77,7 +77,7 @@ const request = latestRequest()
 const batch = ref(false)
 const rangePanel = ref(null)
 const limit = computed(() => lastContinuousPoint(props.samples, props.pointNo))
-const valid = computed(() => status.value !== 'confirmed' || roads.value.length > 0)
+const valid = computed(() => status.value !== 'confirmed' || roads.value.length === 1)
 const dirty = computed(() => {
   const saved = record.value
   if (!saved) return false
@@ -147,7 +147,7 @@ async function copyPrevious() {
   error.value = ''
   try {
     const previous = await getAnnotation(props.trackId, props.pointNo - 1)
-    if (previous.status !== 'confirmed' || previous.roads.some(road => road.changed)) {
+    if (!canReuseAnnotation(previous)) {
       error.value = '上一点没有已确认的有效路段，请手动选择。'
       return
     }
@@ -173,10 +173,8 @@ onScopeDispose(() => window.removeEventListener('keydown', shortcut))
 function toggleRoad(road) {
   if (batch.value) return rangePanel.value?.select(road)
   if (!record.value || saving.value) return
-  const selected = roads.value.some(item => item.id === road.id)
-  if (!selected && roads.value.length >= 8) return
   status.value = 'confirmed'
-  roads.value = selected ? roads.value.filter(item => item.id !== road.id) : [...roads.value, road]
+  roads.value = toggleAnnotationRoad(roads.value, road)
 }
 
 async function save() {

@@ -144,3 +144,18 @@ test('地图高亮含两个端点，清除后不留标记', () => {
   layers.showRange(null)
   assert.ok(source.isEmpty())
 })
+
+test('单点路段可替换、取消，旧多选必须明确选定且不可沿用', async () => {
+  const { toggleAnnotationRoad, canReuseAnnotation } = await import('../src/utils/annotation.js')
+  const a = { id: 1, changed: false }
+  const b = { id: 2, changed: false }
+  assert.deepEqual(toggleAnnotationRoad([], a), [a])
+  assert.deepEqual(toggleAnnotationRoad([a], b), [b])
+  assert.deepEqual(toggleAnnotationRoad([b], { ...b }), [])
+  assert.deepEqual(toggleAnnotationRoad([a, b], a), [a])
+  const confirmed = { status: 'confirmed', roads: [a] }
+  assert.equal(canReuseAnnotation(confirmed), true)
+  assert.equal(canReuseAnnotation({ ...confirmed, roads: [a, b] }), false)
+  assert.equal(canReuseAnnotation({ ...confirmed, roads: [{ ...a, changed: true }] }), false)
+  assert.equal(canReuseAnnotation({ status: 'uncertain', roads: [] }), false)
+})

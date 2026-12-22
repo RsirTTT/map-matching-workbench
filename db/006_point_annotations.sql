@@ -11,14 +11,14 @@ CREATE TABLE IF NOT EXISTS civic.point_annotation (
     PRIMARY KEY (track_id, point_no)
 );
 
--- 路口允许多个正确路段。保留标注时的几何，避免路网更新后悄悄改变参考答案。
+-- 每个点最多关联一条路段。保留标注时的几何，避免路网更新后悄悄改变参考答案。
 CREATE TABLE IF NOT EXISTS civic.annotation_road (
     track_id bigint,
     point_no integer,
-    osm_way_id bigint REFERENCES civic.road_link(osm_way_id),
+    osm_way_id bigint NOT NULL REFERENCES civic.road_link(osm_way_id),
     osm_snapshot_at timestamptz NOT NULL,
     geom geometry(LineString, 4326) NOT NULL,
-    PRIMARY KEY (track_id, point_no, osm_way_id),
+    PRIMARY KEY (track_id, point_no),
     FOREIGN KEY (track_id, point_no) REFERENCES civic.point_annotation ON DELETE CASCADE
 );
 COMMIT;
