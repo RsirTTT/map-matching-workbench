@@ -27,9 +27,9 @@
         </label>
         <div class="layer-switches">
           <label :title="localHybrid() ? '混合模式已叠加本机路网与路名' : undefined">
-            <input :checked="showRoads || localHybrid()" :disabled="localHybrid()" type="checkbox" @change="showRoads = $event.target.checked" /> 路网
+            <input :checked="showRoads || localHybrid()" :disabled="annotating || localHybrid()" type="checkbox" @change="showRoads = $event.target.checked" /> 路网
           </label>
-          <label><input v-model="showTrack" type="checkbox" /> 原始轨迹</label>
+          <label><input :disabled="annotating" v-model="showTrack" type="checkbox" /> 原始轨迹</label>
           <button class="button secondary map-icon download-trigger" type="button"
             aria-label="下载 OSM 路网数据" aria-controls="road-download-slot"
             v-on="hintEvents" @keydown.esc.stop="hideMapHint"
@@ -113,12 +113,13 @@
     </div>
     <div class="map-footer">
       <div class="map-legend">
-        <span title="与轨迹重叠时，按住 Shift 点击"><i class="road-dot"></i>点击道路查看详情</span>
+        <span v-if="annotating">蓝色为人工选择 · 点击路段添加或移除</span>
+        <span v-else title="与轨迹重叠时，按住 Shift 点击"><i class="road-dot"></i>点击道路查看详情</span>
         <span><i class="track-dot"></i>原始 GPS 点及连线</span>
         <span><i class="playback-dot"></i>回放位置</span>
-        <span><i class="match-dot"></i>选中道路</span>
-        <span><i class="candidate-dot"></i>其他候选</span>
-        <span><i class="search-ring-symbol"></i>候选搜索范围</span>
+        <span v-if="!annotating"><i class="match-dot"></i>选中道路</span>
+        <span v-if="!annotating"><i class="candidate-dot"></i>其他候选</span>
+        <span v-if="!annotating"><i class="search-ring-symbol"></i>候选搜索范围</span>
       </div>
       <small v-if="providerStatus === 'loading'" role="status">正在连接底图…</small>
       <small v-else-if="providerStatus === 'error'" class="tile-warning" role="alert">连接失败，请点击齿轮重试或检查授权。</small>
@@ -150,9 +151,12 @@ import { defaultView } from '../map/defaultView.js'
 
 const { center, zoom } = defaultView(import.meta.env)
 const props = defineProps({
+  annotating: Boolean,
+  markedRange: Array,
+  markedRoads: { type: Array, required: true },
   roads: { type: Object, default: null },
 })
-const emit = defineEmits(["extent", "track-select", "roads-imported"])
+const emit = defineEmits(["extent", "mark-road", "track-select", "roads-imported"])
 const target = ref(null)
 const downloadOpen = ref(false)
 const downloadPanel = ref(null)
@@ -184,7 +188,7 @@ const showTrack = ref(true)
 const reader = new GeoJSON({ dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' })
 const roadSource = new VectorSource({ wrapX: false, attributions: OSM_ATTRIBUTION })
 const {
-  trackLayer, cursorLayer, matchLayer, matchLabels, clearFeatures, appendTrack,
+  trackLayer, rangeLayer, showRange, cursorLayer, matchLayer, matchLabels, clearFeatures, appendTrack,
   moveCursor, showRoadMatch, fit, nearestIndex,
 } = createTrackLayers(reader)
 
@@ -267,6 +271,13 @@ function showTrackPosition(index) {
 }
 
 function selectFeature(event) {
+  if (props.annotating) {
+    const road = map.forEachFeatureAtPixel(event.pixel, feature => feature, {
+      layerFilter: layer => layer === roadLayer, hitTolerance: 6,
+    })
+    if (road) emit('mark-road', { id: road.getId(), name: road.get('name') })
+    return
+  }
   const hit = map.hasFeatureAtPixel(event.pixel, { layerFilter: (layer) => layer === trackLayer, hitTolerance: 8 })
   if (!hit || event.originalEvent.shiftKey) return inspectRoad(event)
   closeRoad()
@@ -286,6 +297,23 @@ function syncExtent() {
 function reset() {
   map.getView().animate({ center: fromLonLat(center), zoom: zoom, duration: 220 })
 }
+function highlightAnnotations() {
+  pickedSource.clear()
+  for (const id of props.markedRoads) {
+    const road = roadSource.getFeatureById(id)
+    if (road) pickedSource.addFeature(new Feature(road.getGeometry()))
+  }
+}
+
+watch(() => props.annotating, active => {
+  closeRoad()
+  if (active) {
+    showRoads.value = true
+    showTrack.value = true
+  }
+})
+watch(() => props.markedRoads, highlightAnnotations)
+watch(() => props.markedRange, showRange)
 watch([showRoads, showTrack], closeRoad)
 watch(showRoads, (value) => roadLayer.setVisible(value))
 watch(showTrack, (value) => {
@@ -297,12 +325,13 @@ watch(showTrack, (value) => {
 watch(() => props.roads, (collection) => {
   roadSource.clear()
   if (collection) roadSource.addFeatures(reader.readFeatures(collection))
+  if (props.annotating) highlightAnnotations()
 }, { immediate: true })
 
 onMounted(() => {
   map = new Map({
     target: target.value,
-    layers: [backdrop, roadLayer, roadNames, matchLayer, pickedLayer, trackLayer, cursorLayer, matchLabels],
+    layers: [backdrop, roadLayer, roadNames, matchLayer, trackLayer, pickedLayer, rangeLayer, cursorLayer, matchLabels],
     view: new View({ center: fromLonLat(center), zoom: zoom, minZoom: 4, maxZoom: 19 }),
     controls: defaultControls({
       attributionOptions: { collapsible: false },

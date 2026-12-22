@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.civicgis.mapper.AnnotationMapper">
+    <select id="get" resultType="org.civicgis.entity.AnnotationEntity">
+        SELECT a.status, a.note, coalesce(a.version, 0) AS version, a.updated_at,
+               (SELECT n FROM generate_series(#{pointNo} + 1, t.point_count) n
+                WHERE NOT EXISTS (SELECT 1 FROM civic.point_annotation p
+                                  WHERE p.track_id = t.id AND p.point_no = n)
+                ORDER BY n LIMIT 1) AS next_unmarked
+        FROM civic.gps_track t LEFT JOIN civic.point_annotation a
+          ON a.track_id = t.id AND a.point_no = #{pointNo}
+        WHERE t.id = #{trackId} AND #{pointNo} BETWEEN 1 AND t.point_count
+    </select>
+
+    <select id="roads" resultType="org.civicgis.dto.Annotation$Road">
+        SELECT a.osm_way_id AS id, r.name, a.osm_snapshot_at AS snapshot_at,
+               ST_AsEWKB(a.geom) IS DISTINCT FROM ST_AsEWKB(r.geom) AS changed
+        FROM civic.annotation_road a JOIN civic.road_link r USING (osm_way_id)
+        WHERE a.track_id = #{trackId} AND a.point_no = #{pointNo}
+        ORDER BY a.osm_way_id
+    </select>
+
+    <update id="save">
+        <choose>
+            <when test="input.version == 0">
+                INSERT INTO civic.point_annotation (track_id, point_no, status, note)
+                VALUES (#{trackId}, #{pointNo}, #{input.status}, #{input.note})
+                ON CONFLICT (track_id, point_no) DO NOTHING
+            </when>
+            <otherwise>
+                UPDATE civic.point_annotation
+                SET status = #{input.status}, note = #{input.note}, version = version + 1, updated_at = now()
+                WHERE track_id = #{trackId} AND point_no = #{pointNo} AND version = #{input.version}
+            </otherwise>
+        </choose>
+    </update>
+
+    <delete id="clearRoads">
+        DELETE FROM civic.annotation_road WHERE track_id = #{trackId} AND point_no = #{pointNo}
+    </delete>
+
+    <insert id="linkRoads">
+        INSERT INTO civic.annotation_road(track_id, point_no, osm_way_id, osm_snapshot_at, geom)
+        SELECT #{trackId}, #{pointNo}, osm_way_id, osm_snapshot_at, geom FROM civic.road_link
+        WHERE osm_way_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </insert>
+
+    <!-- 起点本身可以是新段的第一点，但不能越过后面的断点。 -->
+    <select id="annotatedCount" resultType="int">
+        SELECT (SELECT count(*)::int FROM civic.point_annotation
+                WHERE track_id = t.id AND point_no BETWEEN #{start} AND #{end})
+        FROM civic.gps_track t
+        WHERE t.id = #{trackId} AND t.point_count >= #{end}
+          AND NOT EXISTS (
+              SELECT 1 FROM jsonb_array_elements(t.samples) WITH ORDINALITY AS s(sample, n)
+              WHERE n > #{start} AND n &lt;= #{end} AND (sample->>'breakBefore')::boolean
+          )
+    </select>
+
+    <!-- 只为本次新插入的点写入路段关联，已有标注及其备注、版本不动。 -->
+    <select id="insertRange" affectData="true" flushCache="true" useCache="false" resultType="int">
+        WITH road AS MATERIALIZED (
+            SELECT osm_way_id, osm_snapshot_at, geom FROM civic.road_link WHERE osm_way_id = #{input.roadId}
+        ), added AS (
+            INSERT INTO civic.point_annotation (track_id, point_no, status, note)
+            SELECT #{trackId}, n, 'confirmed', #{input.note}
+            FROM generate_series(#{start}, #{end}) n CROSS JOIN road
+            ORDER BY n
+            ON CONFLICT (track_id, point_no) DO NOTHING
+            RETURNING track_id, point_no
+        ), linked AS (
+            INSERT INTO civic.annotation_road (track_id, point_no, osm_way_id, osm_snapshot_at, geom)
+            SELECT a.track_id, a.point_no, r.osm_way_id, r.osm_snapshot_at, r.geom
+            FROM added a CROSS JOIN road r
+            RETURNING point_no
+        )
+        SELECT CASE WHEN EXISTS (SELECT 1 FROM road) THEN (SELECT count(*)::int FROM linked) ELSE -1 END
+    </select>
+</mapper>

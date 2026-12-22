@@ -94,6 +94,18 @@ export function usePlayback({ map, trackSamples, pointCount, canPlay }) {
     seek(index)
   }
 
+  // 标注时只移动原始 GPS 游标，禁止迟到的匹配结果重新绘制推荐道路。
+  function inspectPoint(index) {
+    pausePlayback({})
+    matchRequest.cancel()
+    matching.value = false
+    match.value = null
+    matchError.value = ''
+    currentPoint.value = index
+    map.value.showRoadMatch(null)
+    map.value.showTrackPosition(index)
+  }
+
   function resetPlayback() {
     pausePlayback({  })
     matchRequest.cancel()
@@ -107,6 +119,6 @@ export function usePlayback({ map, trackSamples, pointCount, canPlay }) {
 
   return {
     currentPoint, playing, playbackRate, match, matching, matchError, matchingSettings, draft,
-    seek, pauseAndSeek, togglePlayback, startPlayback, applyMatchingSettings, resetPlayback,
+    inspectPoint, seek, pauseAndSeek, togglePlayback, startPlayback, applyMatchingSettings, resetPlayback,
   }
 }

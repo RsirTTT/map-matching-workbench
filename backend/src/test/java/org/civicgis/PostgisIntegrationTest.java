@@ -1,5 +1,9 @@
 package org.civicgis;
 
+import org.civicgis.dto.Annotation.RangeInput;
+import java.util.List;
+import org.civicgis.controller.AnnotationController;
+import org.civicgis.dto.Annotation.Input;
 import org.civicgis.controller.BasemapKeyController;
 import org.civicgis.controller.RoadController;
 import org.civicgis.controller.RoadMatchController;
@@ -183,5 +187,74 @@ class PostgisIntegrationTest {
             assertThat(second.at("/features/0/id").asLong()).isEqualTo(90000000002L);
             assertThat(second.path("nextCursor").isNull()).isTrue();
         });
+    }
+
+    @Autowired AnnotationController annotations;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void annotationsAreBoundToTrackPointAndRoadSnapshot() {
+        var samples = List.of(new Track.Sample(10.01, 20.01, true, null),
+                new Track.Sample(10.02, 20.02, false, null));
+        var id = tracks.save(new Track.Upload("annotation.txt", samples)).id();
+        jdbc.sql("""
+                INSERT INTO civic.road_link (osm_way_id, osm_snapshot_at, highway, osm_node_ids, geom)
+                SELECT n, now(), 'service', '{1,2}', ST_GeomFromText('LINESTRING(10 20,10.02 20.02)',4326)
+                FROM generate_series(901000001,901000002) n
+                """).update();
+        var empty = annotations.get(id, 1);
+        assertThat(empty.version()).isZero();
+        assertThat(empty.nextUnmarked()).isEqualTo(2);
+        var input = new Input("confirmed", List.of(901000001L, 901000002L), "路口", 0);
+        var saved = annotations.save(id, 1, input);
+        assertThat(saved.roads()).hasSize(2);
+        assertThat(saved.roads().get(0).snapshotAt()).isNotNull();
+        assertThat(saved.roads().get(0).changed()).isFalse();
+        assertThat(annotations.get(id, 1).note()).isEqualTo("路口");
+        annotations.save(id, 2, new Input("missing", List.of(), "", 0));
+        assertThat(annotations.get(id, 1).nextUnmarked()).isNull();
+        assertThatThrownBy(() -> annotations.save(id, 1, input)).hasMessageContaining("409");
+        assertThatThrownBy(() -> annotations.get(id, 3)).hasMessageContaining("404");
+        assertThatThrownBy(() -> annotations.save(id, 1, new Input("confirmed", List.of(), "", 1)))
+                .hasMessageContaining("400");
+        assertThatThrownBy(() -> annotations.save(id, 1, new Input("confirmed", List.of(901000001L, 901000001L), "", 1)))
+                .hasMessageContaining("400");
+        var updated = annotations.save(id, 1, new Input("uncertain", List.of(), "", 1));
+        assertThat(updated.version()).isEqualTo(2);
+        assertThat(updated.roads()).isEmpty();
+        assertThat(jdbc.sql("SELECT count(*) FROM civic.annotation_road WHERE track_id=:id")
+                .param("id", id).query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void rangesSkipExistingLabelsAndRespectBreaks() {
+        var first = new Track.Sample(10.01, 20.01, true, null);
+        var next = new Track.Sample(10.02, 20.02, false, null);
+        var id = tracks.save(new Track.Upload("range.txt", List.of(first, next, next, first, next))).id();
+        jdbc.sql("""
+                INSERT INTO civic.road_link (osm_way_id, osm_snapshot_at, highway, osm_node_ids, geom)
+                VALUES (901000003, now(), 'service', '{1,2}', ST_GeomFromText('LINESTRING(10 20,10.02 20.02)',4326))
+                """).update();
+        var range = new RangeInput(901000003L, "直行");
+        assertThat(annotations.preview(id, 1, 3).skipped()).isZero();
+        annotations.save(id, 2, new Input("uncertain", List.of(), "保留", 0));
+        assertThat(annotations.preview(id, 1, 3).skipped()).isOne();
+        var result = annotations.saveRange(id, 1, 3, range);
+        assertThat(result.inserted()).isEqualTo(2);
+        assertThat(result.skipped()).isOne();
+        assertThat(annotations.get(id, 1).roads().get(0).id()).isEqualTo(901000003L);
+        assertThat(annotations.get(id, 2).note()).isEqualTo("保留");
+        assertThat(annotations.get(id, 2).roads()).isEmpty();
+        assertThat(annotations.get(id, 3).note()).isEqualTo("直行");
+        assertThat(annotations.saveRange(id, 1, 3, range).inserted()).isZero();
+        assertThatThrownBy(() -> annotations.saveRange(id, 3, 5, range)).hasMessageContaining("400");
+        assertThatThrownBy(() -> annotations.preview(id, 4, 6)).hasMessageContaining("400");
+        assertThatThrownBy(() -> annotations.preview(id, 4, 2)).hasMessageContaining("400");
+        assertThatThrownBy(() -> annotations.preview(id, 1, 501)).hasMessageContaining("400");
+        assertThatThrownBy(() -> annotations.saveRange(id, 4, 5, new RangeInput(999999999999L, "")))
+                .hasMessageContaining("400");
+        assertThat(annotations.get(id, 4).version()).isZero();
+        assertThat(annotations.saveRange(id, 4, 5, range).inserted()).isEqualTo(2);
     }
 }

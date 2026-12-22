@@ -120,6 +120,7 @@ def provision(database, role):
     psql(database, "-f", "db/004_simulated_tracks.sql")
     if not query(database, "SELECT to_regclass('civic.basemap_key')"):
         psql(database, "-f", "db/005_basemap_key.sql")
+    psql(database, "-f", "db/006_point_annotations.sql")
 
     if query("postgres", f"SELECT 1 FROM pg_roles WHERE rolname = '{role}'") != "1":
         psql("postgres", "-c", f"CREATE ROLE {role} LOGIN")
@@ -132,6 +133,8 @@ def provision(database, role):
         GRANT USAGE ON SCHEMA civic TO {role};
         GRANT SELECT ON civic.road_link, civic.gps_track TO {role};
         GRANT INSERT, UPDATE ON civic.road_link TO {role};
+        GRANT SELECT, INSERT, UPDATE ON civic.point_annotation TO {role};
+        GRANT SELECT, INSERT, DELETE ON civic.annotation_road TO {role};
         GRANT INSERT (name, samples) ON civic.gps_track TO {role};
         GRANT SELECT, INSERT, UPDATE, DELETE ON civic.basemap_key TO {role};
     """, text=True)

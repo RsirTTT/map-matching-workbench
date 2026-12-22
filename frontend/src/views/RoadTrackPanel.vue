@@ -13,68 +13,74 @@
     <span v-if="roadError">{{ roadError }} <button class="link-button" type="button" @click="loadRoads">重试</button></span>
   </div>
   <main class="track-grid">
-    <CivicMap ref="map" :roads="roadCollection" @extent="viewportChanged" @roads-imported="roadsImported" @track-select="startPlayback" />
+    <CivicMap ref="map" :annotating="annotating" :marked-roads="markedRoads" :marked-range="markedRange"
+      @mark-road="panel?.toggleRoad($event)" :roads="roadCollection" @extent="viewportChanged" @roads-imported="roadsImported" @track-select="startPlayback" />
     <aside class="card side" aria-label="匹配调优与候选结果">
       <div id="road-download-slot"></div>
-      <form class="matching-settings" aria-labelledby="matching-settings-heading" @submit.prevent="applyMatchingSettings">
-        <div class="playback-heading">
-          <h2 id="matching-settings-heading"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z" /></svg>匹配调优</h2>
-          <span>已应用 {{ matchingSettings.radiusMeters }} 米 · 最多 {{ matchingSettings.windowSize }} 点<br />
-            σ {{ matchingSettings.sigmaMeters }} 米 · β {{ matchingSettings.betaMeters }} 米</span>
+      <AnnotationPanel v-if="annotating" ref="panel" :track-id="selectedTrack" :point-no="currentPoint + 1"
+        :total="pointCount" :samples="trackSamples" @range="markedRange = $event" @selection="markedRoads = $event" @lock="locked = $event"
+        @move="inspectPoint" @exit="exitAnnotation" />
+      <template v-else>
+        <form class="matching-settings" aria-labelledby="matching-settings-heading" @submit.prevent="applyMatchingSettings">
+          <div class="playback-heading">
+            <h2 id="matching-settings-heading"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z" /></svg>匹配调优</h2>
+            <span>已应用 {{ matchingSettings.radiusMeters }} 米 · 最多 {{ matchingSettings.windowSize }} 点<br />
+              σ {{ matchingSettings.sigmaMeters }} 米 · β {{ matchingSettings.betaMeters }} 米</span>
+          </div>
+          <div class="matching-fields">
+            <label>搜索半径（米）
+              <input v-model.number="draft.radiusMeters" type="number" min="10" max="150" step="1" required />
+            </label>
+            <label>连续点数上限
+              <input v-model.number="draft.windowSize" type="number" min="1" max="8" step="1" required />
+            </label>
+            <label>观测尺度 σ（米）
+              <input v-model.number="draft.sigmaMeters" type="number" min="0.01" max="500" step="any" required />
+              <small>越小越偏向近路</small>
+            </label>
+            <label>转移尺度 β（米）
+              <input v-model.number="draft.betaMeters" type="number" min="0.01" max="500" step="any" required />
+              <small>越大越容忍绕行</small>
+            </label>
+          </div>
+          <button type="submit" class="button primary"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6" /></svg>应用并重算</button>
+        </form>
+        <p class="muted" v-if="matching" role="status">正在匹配当前点…</p>
+        <p class="error" v-else-if="matchError" role="alert">{{ matchError }}</p>
+        <p v-else-if="match?.roadId" class="match-result">
+          {{ match.roadName || '未命名道路' }} · 偏移 {{ Math.round(match.offsetMeters) }} 米
+        </p>
+        <p v-else-if="match" class="muted">当前点未匹配到道路。</p>
+        <div v-if="match?.candidates.length" class="match-candidates" :aria-busy="matching">
+          <h3>候选道路 <small>{{ matching ? '正在更新' : `依据最近 ${match.pointsUsed} 个点` }}</small></h3>
+          <ul aria-label="候选道路及相对概率">
+            <li v-for="candidate in match.candidates" :key="candidate.roadId"
+              :class="{ 'candidate-selected': candidate.roadId === match.roadId }">
+              <div class="candidate-line">
+                <strong>{{ candidate.roadName || '未命名道路' }}</strong>
+                <span>{{ formatCandidateProbability(candidate.probability) }}</span>
+              </div>
+              <progress max="1" :value="candidate.probability" :aria-label="`道路 ${candidate.roadId} 的相对概率`" />
+              <small>
+                #{{ candidate.roadId }} · 偏移 {{ Math.round(candidate.offsetMeters) }} 米 ·
+                {{ candidate.roadId === match.roadId ? '选中' : candidate.reachable ? '候选' : '当前窗口无可达转移' }}
+              </small>
+            </li>
+          </ul>
+          <p class="muted">百分比为当前窗口内的相对权重。</p>
         </div>
-        <div class="matching-fields">
-          <label>搜索半径（米）
-            <input v-model.number="draft.radiusMeters" type="number" min="10" max="150" step="1" required />
-          </label>
-          <label>连续点数上限
-            <input v-model.number="draft.windowSize" type="number" min="1" max="8" step="1" required />
-          </label>
-          <label>观测尺度 σ（米）
-            <input v-model.number="draft.sigmaMeters" type="number" min="0.01" max="500" step="any" required />
-            <small>越小越偏向近路</small>
-          </label>
-          <label>转移尺度 β（米）
-            <input v-model.number="draft.betaMeters" type="number" min="0.01" max="500" step="any" required />
-            <small>越大越容忍绕行</small>
-          </label>
-        </div>
-        <button type="submit" class="button primary"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6" /></svg>应用并重算</button>
-      </form>
-      <p class="muted" v-if="matching" role="status">正在匹配当前点…</p>
-      <p class="error" v-else-if="matchError" role="alert">{{ matchError }}</p>
-      <p v-else-if="match?.roadId" class="match-result">
-        {{ match.roadName || '未命名道路' }} · 偏移 {{ Math.round(match.offsetMeters) }} 米
-      </p>
-      <p v-else-if="match" class="muted">当前点未匹配到道路。</p>
-      <div v-if="match?.candidates.length" class="match-candidates" :aria-busy="matching">
-        <h3>候选道路 <small>{{ matching ? '正在更新' : `依据最近 ${match.pointsUsed} 个点` }}</small></h3>
-        <ul aria-label="候选道路及相对概率">
-          <li v-for="candidate in match.candidates" :key="candidate.roadId"
-            :class="{ 'candidate-selected': candidate.roadId === match.roadId }">
-            <div class="candidate-line">
-              <strong>{{ candidate.roadName || '未命名道路' }}</strong>
-              <span>{{ formatCandidateProbability(candidate.probability) }}</span>
-            </div>
-            <progress max="1" :value="candidate.probability" :aria-label="`道路 ${candidate.roadId} 的相对概率`" />
-            <small>
-              #{{ candidate.roadId }} · 偏移 {{ Math.round(candidate.offsetMeters) }} 米 ·
-              {{ candidate.roadId === match.roadId ? '选中' : candidate.reachable ? '候选' : '当前窗口无可达转移' }}
-            </small>
-          </li>
-        </ul>
-        <p class="muted">百分比为当前窗口内的相对权重。</p>
-      </div>
-      <p v-else-if="!historyBusy && !historyError && !history.length && !fileBusy && !canPlay" class="muted">
-        从底部导入 TXT，或按 README 运行示例 SQL 后刷新。匹配前请用地图工具栏的下载按钮获取轨迹附近的路网。
-      </p>
-      <p v-else-if="!match && !matching && !matchError" class="muted">点击地图轨迹或拖动底部进度条，查看当前点的候选道路。</p>
+        <p v-else-if="!historyBusy && !historyError && !history.length && !fileBusy && !canPlay" class="muted">
+          从底部导入 TXT，或按 README 运行示例 SQL 后刷新。匹配前请用地图工具栏的下载按钮获取轨迹附近的路网。
+        </p>
+        <p v-else-if="!match && !matching && !matchError" class="muted">点击地图轨迹或拖动底部进度条，查看当前点的候选道路。</p>
+      </template>
     </aside>
   </main>
   <footer class="console" aria-label="轨迹与回放">
     <div class="track-toolbar">
       <div class="track-picker">
         <label for="history">GPS 轨迹</label>
-        <select id="history" class="map-tool-select" aria-label="GPS 轨迹" v-model="selectedTrack" :disabled="fileBusy || historyBusy"
+        <select id="history" class="map-tool-select" aria-label="GPS 轨迹" v-model="selectedTrack" :disabled="annotating || fileBusy || historyBusy"
           @change="selectHistory(selectedTrack)">
           <option v-if="selectedTrack === -1" disabled :value="-1">{{ fileName }}</option>
           <option v-if="!history.length && selectedTrack === null" disabled :value="null">
@@ -90,11 +96,14 @@
       </div>
       <div class="file-tools">
         <button class="button secondary" type="button" :disabled="!canPlay" @click="map.fitTrack()"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 12a7 7 0 1 0 14 0 7 7 0 1 0-14 0M12 11v2" /></svg>定位轨迹</button>
-        <details class="track-import" ref="importMenu" @keydown.esc="importMenu.open = false">
+        <button v-if="!annotating" class="button secondary" type="button" :disabled="!canPlay || !(selectedTrack > 0)"
+          @click="enterAnnotation">人工标注</button>
+        <button v-else class="button secondary" type="button" @click="panel.exit()">退出标注</button>
+        <details v-if="!annotating" class="track-import" ref="importMenu" @keydown.esc="importMenu.open = false">
           <summary class="button secondary"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5" /></svg>导入 TXT</summary>
           <div class="import-body card">
             <label>选择本机 TXT · 自动保存到本机数据库
-              <input type="file" :disabled="fileBusy || historyBusy" accept=".txt,text/plain" @change="chooseFile" />
+              <input type="file" :disabled="annotating || fileBusy || historyBusy" accept=".txt,text/plain" @change="chooseFile" />
             </label>
             <p class="muted">UTF-8 · WGS84 · 每行填写经度、纬度，可附时间，用英文逗号分隔。保存文件名、有效坐标、时间和分段信息。</p>
           </div>
@@ -103,30 +112,30 @@
     </div>
     <div class="playback-bar" aria-label="轨迹回放">
       <div class="track-actions">
-        <button class="button secondary" type="button" :disabled="!canPlay" @click="startPlayback(0)">
+        <button class="button secondary" type="button" :disabled="annotating || !canPlay" @click="startPlayback(0)">
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.2 7" />
           </svg>重新开始
         </button>
-        <button class="button primary" type="button" :disabled="!canPlay" @click="togglePlayback">
+        <button class="button primary" type="button" :disabled="annotating || !canPlay" @click="togglePlayback">
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
           <path :d="playing ? 'M3 2h4v12H3zM9 2h4v12H9z' : 'M3 1l11 7-11 7z'" />
         </svg>
         {{ playing ? '暂停' : '播放' }}
         </button>
-        <button class="button secondary" type="button" :disabled="!canPlay || currentPoint === 0"
-          @click="pauseAndSeek(currentPoint - 1)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14M18 5 8 12l10 7z" /></svg>上一个点</button>
-        <button class="button secondary" type="button" :disabled="!canPlay || currentPoint === pointCount - 1"
-          @click="pauseAndSeek(currentPoint + 1)">下一个点<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5v14M6 5l10 7-10 7z" /></svg></button>
+        <button class="button secondary" type="button" :disabled="locked || !canPlay || currentPoint === 0"
+          @click="moveTo(currentPoint - 1)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14M18 5 8 12l10 7z" /></svg>上一个点</button>
+        <button class="button secondary" type="button" :disabled="locked || !canPlay || currentPoint === pointCount - 1"
+          @click="moveTo(currentPoint + 1)">下一个点<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5v14M6 5l10 7-10 7z" /></svg></button>
       </div>
       <label class="playback-progress">回放进度
         <input type="range" min="0" :max="Math.max(0, pointCount - 1)" :value="currentPoint"
-          :disabled="!canPlay" @input="pauseAndSeek($event.target.valueAsNumber)" />
+          :disabled="locked || !canPlay" @input="moveTo($event.target.valueAsNumber)" />
       </label>
       <span class="point-count">{{ pointCount ? currentPoint + 1 : 0 }} / {{ pointCount }} 点</span>
       <label class="playback-speed">
         <span>回放速度</span>
-        <input v-model.number="playbackRate" type="range" min="0.5" max="2" step="0.05"
+        <input :disabled="annotating" v-model.number="playbackRate" type="range" min="0.5" max="2" step="0.05"
           aria-label="回放速度" :aria-valuetext="`${playbackRate.toFixed(2)}倍速`" />
         <span class="playback-rate">{{ playbackRate.toFixed(2) }}×</span>
       </label>
@@ -136,6 +145,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import AnnotationPanel from '../components/AnnotationPanel.vue'
 import CivicMap from '../components/CivicMap.vue'
 import { formatCandidateProbability } from '../utils/model.js'
 import { usePlayback } from '../composables/usePlayback.js'
@@ -143,6 +153,11 @@ import { useRoadViewport } from '../composables/useRoadViewport.js'
 import { useTrackLibrary } from '../composables/useTrackLibrary.js'
 
 const map = ref(null)
+const panel = ref(null)
+const annotating = ref(false)
+const locked = ref(false)
+const markedRoads = ref([])
+const markedRange = ref(null)
 const trackSamples = []
 const pointCount = ref(0)
 const fileBusy = ref(false)
@@ -154,7 +169,7 @@ const {
 
 const {
   currentPoint, playing, playbackRate, match, matching, matchError, matchingSettings, draft,
-  seek, pauseAndSeek, togglePlayback, startPlayback, applyMatchingSettings, resetPlayback,
+  inspectPoint, seek, pauseAndSeek, togglePlayback, startPlayback, applyMatchingSettings, resetPlayback,
 } = usePlayback({ map, trackSamples, pointCount, canPlay })
 
 const {
@@ -162,9 +177,27 @@ const {
   badRowCount, badRows, loadHistory, selectHistory, chooseFile,
 } = useTrackLibrary({ map, trackSamples, pointCount, fileBusy, resetPlayback })
 
+function enterAnnotation() {
+  inspectPoint(currentPoint.value)
+  annotating.value = true
+}
+
+function exitAnnotation() {
+  annotating.value = false
+  markedRoads.value = []
+  markedRange.value = null
+  locked.value = false
+  pauseAndSeek(currentPoint.value)
+}
+
+function moveTo(index) {
+  if (annotating.value) inspectPoint(index)
+  else pauseAndSeek(index)
+}
+
 function roadsImported() {
   refreshRoads()
-  if (canPlay.value && !playing.value) seek(currentPoint.value)
+  if (!annotating.value && canPlay.value && !playing.value) seek(currentPoint.value)
 }
 
 onMounted(loadHistory)

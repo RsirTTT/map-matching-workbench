@@ -108,3 +108,39 @@ test('空库只查询列表，不加载或写入示例轨迹', async t => {
   assert.equal(library.selectedTrack.value, null)
   assert.equal(library.historyError.value, '')
 })
+
+test('标注时取消未完成的匹配，保留 GPS 游标，不显示算法推荐', async t => {
+  let resolve
+  t.mock.method(globalThis, 'fetch', () => new Promise(done => { resolve = done }))
+  const results = []
+  const positions = []
+  const playback = setup(t, () => usePlayback({
+    map: ref({ showRoadMatch: v => results.push(v), showTrackPosition: i => positions.push(i) }),
+    trackSamples: samples, pointCount: ref(3), canPlay: ref(true),
+  }))
+  const pending = playback.seek(1)
+  playback.inspectPoint(2)
+  resolve(Response.json({ roadId: 99 }))
+  await pending
+  assert.equal(playback.currentPoint.value, 2)
+  assert.equal(playback.playing.value, false)
+  assert.deepEqual(positions, [1, 2])
+  assert.deepEqual(results, [null])
+})
+
+test('区间终点不能越过断点、轨迹末尾或单次上限', async () => {
+  const { lastContinuousPoint } = await import('../src/utils/annotation.js')
+  assert.equal(lastContinuousPoint(samples, 1), 2)
+  assert.equal(lastContinuousPoint(samples, 3), 3)
+  assert.equal(lastContinuousPoint(Array(600).fill(samples[1]), 5), 504)
+})
+
+test('地图高亮含两个端点，清除后不留标记', () => {
+  const layers = createTrackLayers(new GeoJSON())
+  layers.appendTrack(samples.map(({ lon, lat }) => ({ point: { coordinate: [lon, lat] } })))
+  layers.showRange([1, 2])
+  const source = layers.rangeLayer.getSource()
+  assert.equal(source.getFeatures().length, 2)
+  layers.showRange(null)
+  assert.ok(source.isEmpty())
+})

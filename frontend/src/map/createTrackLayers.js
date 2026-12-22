@@ -44,7 +44,20 @@ export function createTrackLayers(reader) {
     declutter: true,
     style: (feature) => feature.get('labelStyle'),
   })
+  const rangeSource = new VectorSource({ wrapX: false })
+  const rangeLayer = new VectorLayer({
+    source: rangeSource,
+    style: new Style({ image: new Circle({
+      radius: 5, fill: new Fill({ color: '#14d9cf' }), stroke: new Stroke({ color: '#07504f', width: 1.5 }),
+    }) }),
+  })
   const trackCoordinates = []
+  function showRange(range) {
+    rangeSource.clear()
+    if (!range) return
+    const [start, end] = range
+    rangeSource.addFeatures(trackCoordinates.slice(start - 1, end).map(xy => new Feature(new Point(xy))))
+  }
   const playbackCursor = new Feature()
   const trackStyles = {
     LineString: new Style({ stroke: new Stroke({ color: '#a12c78', width: 4 }), zIndex: 1 }),
@@ -60,6 +73,7 @@ export function createTrackLayers(reader) {
   let currentTrackLine
 
   function clearFeatures() {
+    rangeSource.clear()
     trackSource.clear()
     cursorSource.clear()
     matchSource.clear()
@@ -142,7 +156,7 @@ export function createTrackLayers(reader) {
   }
 
   return {
-    trackLayer, cursorLayer, matchLayer, matchLabels, clearFeatures, appendTrack,
+    trackLayer, rangeLayer, showRange, cursorLayer, matchLayer, matchLabels, clearFeatures, appendTrack,
     moveCursor, showRoadMatch, fit, nearestIndex,
   }
 }
