@@ -153,10 +153,11 @@ const { center, zoom } = defaultView(import.meta.env)
 const props = defineProps({
   annotating: Boolean,
   markedRange: Array,
+  evaluationErrors: Array,
   markedRoads: { type: Array, required: true },
   roads: { type: Object, default: null },
 })
-const emit = defineEmits(["extent", "mark-road", "track-select", "roads-imported"])
+const emit = defineEmits(["extent", "mark-road", "track-select", "inspect-error", "roads-imported"])
 const target = ref(null)
 const downloadOpen = ref(false)
 const downloadPanel = ref(null)
@@ -188,7 +189,7 @@ const showTrack = ref(true)
 const reader = new GeoJSON({ dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' })
 const roadSource = new VectorSource({ wrapX: false, attributions: OSM_ATTRIBUTION })
 const {
-  trackLayer, rangeLayer, showRange, cursorLayer, matchLayer, matchLabels, clearFeatures, appendTrack,
+  errorLayer, showErrors, trackLayer, rangeLayer, showRange, cursorLayer, matchLayer, matchLabels, clearFeatures, appendTrack,
   moveCursor, showRoadMatch, fit, nearestIndex,
 } = createTrackLayers(reader)
 
@@ -278,6 +279,16 @@ function selectFeature(event) {
     if (road) emit('mark-road', { id: road.getId(), name: road.get('name') })
     return
   }
+  if (!event.originalEvent.shiftKey && props.evaluationErrors?.length) {
+    const error = map.forEachFeatureAtPixel(event.pixel, feature => feature, {
+      layerFilter: layer => layer === errorLayer, hitTolerance: 2,
+    })
+    if (error) {
+      closeRoad()
+      emit('inspect-error', error.get('index'))
+      return
+    }
+  }
   const hit = map.hasFeatureAtPixel(event.pixel, { layerFilter: (layer) => layer === trackLayer, hitTolerance: 8 })
   if (!hit || event.originalEvent.shiftKey) return inspectRoad(event)
   closeRoad()
@@ -314,9 +325,14 @@ watch(() => props.annotating, active => {
 })
 watch(() => props.markedRoads, highlightAnnotations)
 watch(() => props.markedRange, showRange)
+watch(() => props.evaluationErrors, errors => {
+  if (errors?.length) showTrack.value = true
+  showErrors(errors)
+})
 watch([showRoads, showTrack], closeRoad)
 watch(showRoads, (value) => roadLayer.setVisible(value))
 watch(showTrack, (value) => {
+  errorLayer.setVisible(value)
   trackLayer.setVisible(value)
   cursorLayer.setVisible(value)
   matchLayer.setVisible(value)
@@ -331,7 +347,7 @@ watch(() => props.roads, (collection) => {
 onMounted(() => {
   map = new Map({
     target: target.value,
-    layers: [backdrop, roadLayer, roadNames, matchLayer, trackLayer, pickedLayer, rangeLayer, cursorLayer, matchLabels],
+    layers: [backdrop, roadLayer, roadNames, matchLayer, trackLayer, pickedLayer, rangeLayer, cursorLayer, matchLabels, errorLayer],
     view: new View({ center: fromLonLat(center), zoom: zoom, minZoom: 4, maxZoom: 19 }),
     controls: defaultControls({
       attributionOptions: { collapsible: false },

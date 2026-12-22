@@ -128,11 +128,17 @@ test('标注时取消未完成的匹配，保留 GPS 游标，不显示算法推
   assert.deepEqual(results, [null])
 })
 
-test('区间终点不能越过断点、轨迹末尾或单次上限', async () => {
-  const { lastContinuousPoint } = await import('../src/utils/annotation.js')
-  assert.equal(lastContinuousPoint(samples, 1), 2)
-  assert.equal(lastContinuousPoint(samples, 3), 3)
-  assert.equal(lastContinuousPoint(Array(600).fill(samples[1]), 5), 504)
+test('区间两端可调，支持从段尾向前选，移动不越过断点或改变长度', async () => {
+  const { continuousBounds, dragRange } = await import('../src/utils/annotation.js')
+  assert.deepEqual(continuousBounds(samples, 2), { min: 1, max: 2 })
+  assert.deepEqual(continuousBounds(samples, 3), { min: 3, max: 3 })
+  const bounds = { min: 5, max: 610 }
+  assert.deepEqual(dragRange(10, 20, 'start', -10, bounds), [5, 20])
+  assert.deepEqual(dragRange(10, 20, 'end', -50, bounds), [10, 10])
+  assert.deepEqual(dragRange(10, 20, 'end', 600, bounds), [10, 509])
+  assert.deepEqual(dragRange(590, 610, 'start', -600, bounds), [111, 610])
+  assert.deepEqual(dragRange(10, 20, 'band', -30, bounds), [5, 15])
+  assert.deepEqual(dragRange(10, 20, 'band', 600, bounds), [600, 610])
 })
 
 test('地图高亮含两个端点，清除后不留标记', () => {

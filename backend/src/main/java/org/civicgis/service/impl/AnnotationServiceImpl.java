@@ -1,5 +1,6 @@
 package org.civicgis.service.impl;
 
+import org.civicgis.dto.Annotation.Reference;
 import org.civicgis.dto.Annotation.RangeInput;
 import org.civicgis.dto.Annotation.RangeResult;
 import java.util.List;
@@ -25,6 +26,13 @@ public class AnnotationServiceImpl implements AnnotationService {
 
     AnnotationServiceImpl(AnnotationMapper mapper) {
         this.mapper = mapper;
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<Reference> referencesForTrack(long trackId) {
+        find(trackId, 1);
+        return mapper.referencesForTrack(trackId);
     }
 
     private AnnotationEntity find(long trackId, int pointNo) {

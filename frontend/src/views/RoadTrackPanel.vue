@@ -13,12 +13,12 @@
     <span v-if="roadError">{{ roadError }} <button class="link-button" type="button" @click="loadRoads">重试</button></span>
   </div>
   <main class="track-grid">
-    <CivicMap ref="map" :annotating="annotating" :marked-roads="markedRoads" :marked-range="markedRange"
+    <CivicMap ref="map" :evaluation-errors="report?.errors" @inspect-error="pauseAndSeek" :annotating="annotating" :marked-roads="markedRoads" :marked-range="markedRange"
       @mark-road="panel?.toggleRoad($event)" :roads="roadCollection" @extent="viewportChanged" @roads-imported="roadsImported" @track-select="startPlayback" />
     <aside class="card side" aria-label="匹配调优与候选结果">
       <div id="road-download-slot"></div>
       <AnnotationPanel v-if="annotating" ref="panel" :track-id="selectedTrack" :point-no="currentPoint + 1"
-        :total="pointCount" :samples="trackSamples" @range="markedRange = $event" @selection="markedRoads = $event" @lock="locked = $event"
+        :total="pointCount" :samples="trackSamples" @range="showMarkedRange" @selection="markedRoads = $event" @lock="locked = $event"
         @move="inspectPoint" @exit="exitAnnotation" />
       <template v-else>
         <form class="matching-settings" aria-labelledby="matching-settings-heading" @submit.prevent="applyMatchingSettings">
@@ -26,25 +26,31 @@
             <h2 id="matching-settings-heading"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z" /></svg>匹配调优</h2>
             <span>已应用 {{ matchingSettings.radiusMeters }} 米 · 最多 {{ matchingSettings.windowSize }} 点<br />
               σ {{ matchingSettings.sigmaMeters }} 米 · β {{ matchingSettings.betaMeters }} 米</span>
+            <button type="button" class="link-button" :aria-expanded="settingsOpen" aria-controls="settings-fields"
+              @click="settingsOpen = !settingsOpen">{{ settingsOpen ? '收起' : '展开' }}</button>
           </div>
-          <div class="matching-fields">
-            <label>搜索半径（米）
-              <input v-model.number="draft.radiusMeters" type="number" min="10" max="150" step="1" required />
-            </label>
-            <label>连续点数上限
-              <input v-model.number="draft.windowSize" type="number" min="1" max="8" step="1" required />
-            </label>
-            <label>观测尺度 σ（米）
-              <input v-model.number="draft.sigmaMeters" type="number" min="0.01" max="500" step="any" required />
-              <small>越小越偏向近路</small>
-            </label>
-            <label>转移尺度 β（米）
-              <input v-model.number="draft.betaMeters" type="number" min="0.01" max="500" step="any" required />
-              <small>越大越容忍绕行</small>
-            </label>
+          <div id="settings-fields" v-show="settingsOpen">
+            <div class="matching-fields">
+              <label>搜索半径（米）
+                <input v-model.number="draft.radiusMeters" type="number" min="10" max="150" step="1" required />
+              </label>
+              <label>连续点数上限
+                <input v-model.number="draft.windowSize" type="number" min="1" max="8" step="1" required />
+              </label>
+              <label>观测尺度 σ（米）
+                <input v-model.number="draft.sigmaMeters" type="number" min="0.01" max="500" step="any" required />
+                <small>越小越偏向近路</small>
+              </label>
+              <label>转移尺度 β（米）
+                <input v-model.number="draft.betaMeters" type="number" min="0.01" max="500" step="any" required />
+                <small>越大越容忍绕行</small>
+              </label>
+            </div>
+            <button type="submit" class="button primary"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6" /></svg>应用并重算</button>
           </div>
-          <button type="submit" class="button primary"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6" /></svg>应用并重算</button>
         </form>
+        <EvaluationPanel v-if="canPlay && selectedTrack > 0" :report="report" :progress="progress"
+          :error="evaluationError" :point-no="currentPoint + 1" @clear="clearEvaluation" @run="runEvaluation" @jump="pauseAndSeek" />
         <p class="muted" v-if="matching" role="status">正在匹配当前点…</p>
         <p class="error" v-else-if="matchError" role="alert">{{ matchError }}</p>
         <p v-else-if="match?.roadId" class="match-result">
@@ -52,7 +58,7 @@
         </p>
         <p v-else-if="match" class="muted">当前点未匹配到道路。</p>
         <div v-if="match?.candidates.length" class="match-candidates" :aria-busy="matching">
-          <h3>候选道路 <small>{{ matching ? '正在更新' : `依据最近 ${match.pointsUsed} 个点` }}</small></h3>
+          <h3>候选道路 · {{ match.candidates.length }} <small>{{ matching ? '正在更新' : `依据最近 ${match.pointsUsed} 个点` }}</small></h3>
           <ul aria-label="候选道路及相对概率">
             <li v-for="candidate in match.candidates" :key="candidate.roadId"
               :class="{ 'candidate-selected': candidate.roadId === match.roadId }">
@@ -144,7 +150,9 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import EvaluationPanel from '../components/EvaluationPanel.vue'
+import { useEvaluation } from '../composables/useEvaluation.js'
 import AnnotationPanel from '../components/AnnotationPanel.vue'
 import CivicMap from '../components/CivicMap.vue'
 import { formatCandidateProbability } from '../utils/model.js'
@@ -177,7 +185,21 @@ const {
   badRowCount, badRows, loadHistory, selectHistory, chooseFile,
 } = useTrackLibrary({ map, trackSamples, pointCount, fileBusy, resetPlayback })
 
+const { report, progress, error: evaluationError, clear: clearEvaluation, run: runEvaluation } =
+  useEvaluation(selectedTrack, trackSamples, matchingSettings)
+
+const settingsOpen = ref(true)
+watch(report, result => {
+  if (result?.total) settingsOpen.value = false
+})
+
+function showMarkedRange(range) {
+  markedRange.value = range
+  map.value.showTrackPosition(range ? range[0] - 1 : currentPoint.value)
+}
+
 function enterAnnotation() {
+  clearEvaluation()
   inspectPoint(currentPoint.value)
   annotating.value = true
 }
@@ -196,6 +218,7 @@ function moveTo(index) {
 }
 
 function roadsImported() {
+  clearEvaluation()
   refreshRoads()
   if (!annotating.value && canPlay.value && !playing.value) seek(currentPoint.value)
 }
@@ -255,25 +278,28 @@ onMounted(loadHistory)
 .point-count { font-size: .86rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .playback-rate { text-align: right; font-variant-numeric: tabular-nums; }
 .playback-progress input[type="range"], .playback-speed input[type="range"] { padding: 0; min-height: 28px; margin: 0; accent-color: var(--accent); background: transparent; border: 0; }
-.matching-settings { border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+.matching-settings { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.matching-settings .link-button { font-size: .82rem; white-space: nowrap; }
+.playback-heading h2 { white-space: nowrap; }
 .matching-settings .button { width: 100%; }
 .matching-settings .playback-heading span { text-align: right; font-size: .75rem; line-height: 1.5; }
 .matching-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin: 12px 0; }
 .match-result { color: #076449; font-weight: 600; }
-.match-candidates { display: flex; flex-direction: column; min-height: 140px; flex: 1; }
+.match-candidates { flex: none; }
 .match-candidates .muted { margin: 8px 0 0; font-size: .75rem; }
 .match-candidates h3 { margin: 0 0 8px; }
 .match-candidates h3 small { font-weight: normal; margin-inline-start: 6px; }
-.match-candidates ul { list-style: none; padding: 0; margin: 0; min-height: 0; overflow-y: auto; }
-.match-candidates li { padding: 7px 9px; border-bottom: 1px solid var(--line); }
+.match-candidates li { padding: 6px 9px; line-height: 1.35; border-bottom: 1px solid var(--line); }
 .match-candidates .candidate-selected { background: #e8f5ef; border-left: 3px solid #10815e; padding-left: 6px; }
 .candidate-line { display: flex; justify-content: space-between; gap: 8px; font-size: .88rem; }
-.match-candidates progress { display: block; width: 100%; height: 4px; margin: 5px 0; appearance: none; border: 0; background: #dbe3e9; --bar: #ca4050; }
+.match-candidates progress { display: block; width: 100%; height: 4px; margin: 4px 0; appearance: none; border: 0; background: #dbe3e9; --bar: #ca4050; }
 .candidate-selected progress { --bar: #0b805c; }
 .match-candidates progress::-webkit-progress-bar { background: #dbe3e9; }
 .match-candidates progress::-webkit-progress-value { background: var(--bar); }
 .match-candidates progress::-moz-progress-bar { background: var(--bar); }
-.match-candidates li small { color: var(--muted); }
+.match-candidates li small { display: block; color: var(--muted); font-size: .8rem; }
+.candidate-line strong { overflow-wrap: anywhere; }
+.candidate-line span { white-space: nowrap; }
 
 @media (max-width: 940px) {
   .track-toolbar, .playback-bar { gap: 10px; padding: 10px 12px; }
@@ -290,7 +316,6 @@ onMounted(loadHistory)
   .file-tools { width: 100%; justify-content: space-between; }
   .track-grid { display: flex; flex-direction: column; }
   .side { overflow: visible; }
-  .match-candidates ul { max-height: 255px; }
   .playback-bar {
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
     gap: 5px 10px; padding-bottom: max(10px, env(safe-area-inset-bottom));

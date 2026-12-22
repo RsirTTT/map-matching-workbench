@@ -18,3 +18,7 @@ export function saveRange(trackId, start, end, roadId, note) {
     method: 'PUT', body: { roadId, note },
   })
 }
+
+export function getReferences(trackId, signal) {
+  return api('/tracks/' + trackId + '/annotations/references', { signal })
+}

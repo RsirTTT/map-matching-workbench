@@ -52,6 +52,27 @@ export function createTrackLayers(reader) {
     }) }),
   })
   const trackCoordinates = []
+  const errorSource = new VectorSource({ wrapX: false })
+  function errorStyle(color, text) {
+    return new Style({
+      image: new Circle({ radius: 9, fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 2 }) }),
+      text: new Text({ text, font: 'bold 15px sans-serif', fill: new Fill({ color: '#fff' }), offsetY: 1 }),
+    })
+  }
+  const wrong = errorStyle('#c21433', '×')
+  const missed = errorStyle('#995000', '?')
+  const errorLayer = new VectorLayer({
+    source: errorSource,
+    style: feature => feature.get('missed') ? missed : wrong,
+  })
+  function showErrors(errors) {
+    errorSource.clear()
+    if (!errors) return
+    errorSource.addFeatures(errors.map(({ pointNo, actual }) => new Feature({
+      geometry: new Point(trackCoordinates[pointNo - 1]), index: pointNo - 1, missed: actual === null,
+    })))
+  }
+
   function showRange(range) {
     rangeSource.clear()
     if (!range) return
@@ -73,6 +94,7 @@ export function createTrackLayers(reader) {
   let currentTrackLine
 
   function clearFeatures() {
+    errorSource.clear()
     rangeSource.clear()
     trackSource.clear()
     cursorSource.clear()
@@ -156,7 +178,7 @@ export function createTrackLayers(reader) {
   }
 
   return {
-    trackLayer, rangeLayer, showRange, cursorLayer, matchLayer, matchLabels, clearFeatures, appendTrack,
+    errorLayer, showErrors, trackLayer, rangeLayer, showRange, cursorLayer, matchLayer, matchLabels, clearFeatures, appendTrack,
     moveCursor, showRoadMatch, fit, nearestIndex,
   }
 }

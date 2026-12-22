@@ -1,10 +1,10 @@
 <template>
   <section class="annotation" aria-label="人工标注">
     <header>
-      <h2>人工标注 · 第 {{ pointNo }} 点</h2>
+      <h2>人工标注<span v-if="!batch"> · 第 {{ pointNo }} 点</span></h2>
       <button type="button" class="link-button" :disabled="saving" @click="exit">退出标注</button>
     </header>
-    <AnnotationRange v-if="batch" ref="rangePanel" :track-id="trackId" :start="pointNo" :limit="limit"
+    <AnnotationRange v-if="batch" ref="rangePanel" :track-id="trackId" :initial="pointNo" :bounds="bounds"
       @selection="emit('selection', $event)" @range="emit('range', $event)"
       @saved="finishRange" @cancel="closeRange" />
     <template v-else>
@@ -17,7 +17,7 @@
           <strong v-if="dirty"> · 未保存</strong>
         </p>
         <div class="quick-actions">
-          <button class="button secondary" :disabled="dirty || saving || limit === pointNo" @click="startRange">区间标注</button>
+          <button class="button secondary" :disabled="dirty || saving || total < 2" @click="startRange">区间标注</button>
           <button class="button secondary" :disabled="!canCopy" @click="copyPrevious"
             aria-keyshortcuts="C" title="复制上一点已确认的路段并自动前进">沿用上一点 · C</button>
         </div>
@@ -58,7 +58,7 @@
 <script setup>
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import AnnotationRange from './AnnotationRange.vue'
-import { lastContinuousPoint, toggleAnnotationRoad, canReuseAnnotation } from '../utils/annotation.js'
+import { continuousBounds, toggleAnnotationRoad, canReuseAnnotation } from '../utils/annotation.js'
 import { latestRequest } from '../api/http.js'
 import { getAnnotation, saveAnnotation } from '../api/annotations.js'
 
@@ -76,7 +76,7 @@ const error = ref('')
 const request = latestRequest()
 const batch = ref(false)
 const rangePanel = ref(null)
-const limit = computed(() => lastContinuousPoint(props.samples, props.pointNo))
+const bounds = computed(() => continuousBounds(props.samples, props.pointNo))
 const valid = computed(() => status.value !== 'confirmed' || roads.value.length === 1)
 const dirty = computed(() => {
   const saved = record.value

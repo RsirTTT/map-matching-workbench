@@ -1,5 +1,6 @@
 package org.civicgis.mapper;
 
+import org.civicgis.dto.Annotation.Reference;
 import org.civicgis.dto.Annotation.RangeInput;
 import java.util.List;
 import java.util.Optional;
@@ -13,6 +14,7 @@ import org.springframework.context.annotation.Profile;
 @Mapper
 @Profile("postgis")
 public interface AnnotationMapper {
+    List<Reference> referencesForTrack(@Param("trackId") long trackId);
     Optional<AnnotationEntity> get(@Param("trackId") long trackId, @Param("pointNo") int pointNo);
     List<Road> roads(@Param("trackId") long trackId, @Param("pointNo") int pointNo);
     int save(@Param("trackId") long trackId, @Param("pointNo") int pointNo, @Param("input") Input input);

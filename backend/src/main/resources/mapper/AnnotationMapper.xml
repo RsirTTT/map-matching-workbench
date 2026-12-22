@@ -12,6 +12,17 @@
         WHERE t.id = #{trackId} AND #{pointNo} BETWEEN 1 AND t.point_count
     </select>
 
+    <select id="referencesForTrack" resultType="org.civicgis.dto.Annotation$Reference">
+        SELECT p.point_no,
+               CASE WHEN count(a.osm_way_id) = 1 AND bool_and(ST_AsEWKB(a.geom) = ST_AsEWKB(r.geom))
+                    THEN min(a.osm_way_id) END AS road_id
+        FROM civic.point_annotation p
+        LEFT JOIN civic.annotation_road a USING (track_id, point_no)
+        LEFT JOIN civic.road_link r USING (osm_way_id)
+        WHERE p.track_id = #{trackId} AND p.status = 'confirmed'
+        GROUP BY p.point_no ORDER BY p.point_no
+    </select>
+
     <select id="roads" resultType="org.civicgis.dto.Annotation$Road">
         SELECT a.osm_way_id AS id, r.name, a.osm_snapshot_at AS snapshot_at,
                ST_AsEWKB(a.geom) IS DISTINCT FROM ST_AsEWKB(r.geom) AS changed

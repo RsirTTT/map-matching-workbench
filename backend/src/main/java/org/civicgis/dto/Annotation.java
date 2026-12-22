@@ -18,6 +18,9 @@ public final class Annotation {
     public record Result(int pointNo, String status, String note, int version, OffsetDateTime updatedAt,
                          List<Road> roads, Integer nextUnmarked) {}
 
+    // 旧版多选、缺少快照或几何变化的点保留点号，等待人工复核。
+    public record Reference(int pointNo, Long roadId) {}
+
     public record RangeInput(@NotNull @Positive Long roadId, @NotNull @Size(max = 500) String note) {}
     public record RangeResult(int total, int skipped, int inserted) {}
 }

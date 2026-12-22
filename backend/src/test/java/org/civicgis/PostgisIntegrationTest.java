@@ -251,6 +251,11 @@ class PostgisIntegrationTest {
         assertThat(annotations.get(id, 2).note()).isEqualTo("保留");
         assertThat(annotations.get(id, 2).roads()).isEmpty();
         assertThat(annotations.get(id, 3).note()).isEqualTo("直行");
+        assertThat(annotations.referencesForTrack(id)).containsExactly(
+                new org.civicgis.dto.Annotation.Reference(1, 901000003L),
+                new org.civicgis.dto.Annotation.Reference(3, 901000003L));
+        jdbc.sql("UPDATE civic.road_link SET geom=ST_Reverse(geom) WHERE osm_way_id=901000003").update();
+        assertThat(annotations.referencesForTrack(id).get(0).roadId()).isNull();
         assertThat(annotations.saveRange(id, 1, 3, range).inserted()).isZero();
         assertThatThrownBy(() -> annotations.saveRange(id, 3, 5, range)).hasMessageContaining("400");
         assertThatThrownBy(() -> annotations.preview(id, 4, 6)).hasMessageContaining("400");
