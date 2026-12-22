@@ -2,6 +2,24 @@
 
 用一条带定位误差的 GPS 轨迹，观察车辆经过路口时，算法为什么会选中某一条路。你可以暂停回放、修改参数，在同一个点比较候选道路、投影距离和相对得分。
 
+![地图匹配工作台全景：上海黄浦模拟轨迹回放、匹配参数和候选道路得分](docs/images/workbench.png)
+
+*上海黄浦 · 240 点模拟轨迹。回放至第 67 点时，工作台选中淮海中路，偏移约 1 米。*
+
+### 功能预览
+
+| 框选下载 OSM 路网 | 切换卫星底图 |
+| --- | --- |
+| [![下载路网面板与地图上的矩形选区](docs/images/download.png)](docs/images/download.png) | [![切换至 Sentinel-2 影像，保留轨迹和候选道路](docs/images/imagery.png)](docs/images/imagery.png) |
+| 点击下载图标，在地图上框选区域，确认面积后再下载入库。 | 选择 Sentinel-2 影像，路网、轨迹和回放进度保持不变。 |
+
+| 配置 Google 卫星影像 | 查看道路详情 |
+| --- | --- |
+| [![Google 卫星影像的空白密钥配置弹窗](docs/images/google-key.png)](docs/images/google-key.png) | [![选中淮海中路后显示道路属性与 OSM 标签入口](docs/images/road-detail.png)](docs/images/road-detail.png) |
+| 首次选择 Google 时弹出密钥配置窗口。图中尚未启用 Google，背景仍为 Sentinel-2。 | 点击路段查看编号、类型、方向和长度。与轨迹重叠时按住 Shift 点击。 |
+
+地图与路网 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。影像由 [EOX](https://s2maps.eu/) 提供，包含经处理的 2024 年 Copernicus Sentinel 数据。
+
 **首次启动只建表，路网、轨迹和底图密钥表均为空。** 已有实例保留原数据。可导入自己的 TXT 或手动执行一份示例 SQL。回放和匹配无需地图密钥，下载 OSM 路网和显示在线底图需要联网。
 
 ## 第一次运行
