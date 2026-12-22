@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.civicgis.mapper.RoadMapper">
+    <select id="detail" resultType="org.civicgis.dto.RoadDetail">
+        SELECT osm_way_id AS id, name, highway, oneway,
+               ST_NPoints(geom) AS node_count, ST_Length(geom::geography) AS length_meters,
+               osm_snapshot_at AS snapshot_at, osm_tags::text AS tags_json
+        FROM civic.road_link WHERE osm_way_id = #{id}
+    </select>
+
+    <select id="viewport" resultType="string">
+        WITH candidates AS MATERIALIZED (
+            SELECT osm_way_id, name, highway, geom
+            FROM civic.road_link
+            WHERE osm_way_id > COALESCE(#{after,jdbcType=BIGINT}, 0)
+              AND ST_Intersects(geom, ST_MakeEnvelope(#{extent.west}, #{extent.south}, #{extent.east}, #{extent.north}, 4326))
+            ORDER BY osm_way_id LIMIT (#{limit} + 1)
+        ),
+        visible AS (
+            SELECT * FROM candidates ORDER BY osm_way_id LIMIT #{limit}
+        )
+        SELECT jsonb_build_object(
+            'type', 'FeatureCollection',
+            'features', COALESCE(jsonb_agg(jsonb_build_object(
+                'type', 'Feature',
+                'id', osm_way_id,
+                'geometry', ST_AsGeoJSON(geom, 7)::jsonb,
+                'properties', jsonb_build_object('name', name, 'highway', highway)
+            ) ORDER BY osm_way_id), '[]'::jsonb),
+            'nextCursor', CASE WHEN (SELECT count(*) FROM candidates) > #{limit} THEN max(osm_way_id) END
+        )::text
+        FROM visible
+    </select>
+
+    <resultMap id="roadLink" type="org.civicgis.entity.RoadLinkEntity">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="name" javaType="string"/>
+            <arg column="direction" javaType="string"/>
+            <arg column="osm_node_ids" javaType="long[]" typeHandler="org.apache.ibatis.type.ArrayTypeHandler"/>
+            <arg column="geometry_json" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="matchingRoads" resultMap="roadLink">
+        SELECT osm_way_id AS id, name, COALESCE(oneway, '') AS direction, osm_node_ids, ST_AsGeoJSON(geom, 7) AS geometry_json
+        FROM civic.road_link
+        WHERE ST_Intersects(geom, ST_MakeEnvelope(#{extent.west}, #{extent.south}, #{extent.east}, #{extent.north}, 4326))
+          AND highway ~ '^((motorway|trunk|primary|secondary|tertiary)(_link)?|residential|unclassified|living_street|service)$'
+          AND (osm_tags->>'area') IS DISTINCT FROM 'yes'
+        ORDER BY osm_way_id LIMIT 2001
+    </select>
+</mapper>

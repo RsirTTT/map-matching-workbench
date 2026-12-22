@@ -1,0 +1,12 @@
+backend/target/
+frontend/node_modules/
+frontend/dist/
+.env
+!frontend/.env
+frontend/.env*.local
+.DS_Store
+.local/
+__pycache__/
+*.pyc
+/data/*.csv
+/frontend/public/tracks/

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.civicgis.mapper.RoadImportMapper">
+    <select id="upsert" resultType="org.civicgis.entity.RoadImportStats"
+            affectData="true" flushCache="true" useCache="false">
+        WITH incoming AS MATERIALIZED (
+          SELECT id, tags, nodes, jsonb_build_object('type','LineString','coordinates',coordinates) AS line
+          FROM jsonb_to_recordset(CAST(#{rows} AS jsonb))
+            AS w(id bigint, tags jsonb, nodes bigint[], coordinates jsonb)
+        ), changed AS (
+          INSERT INTO civic.road_link AS r
+            (osm_way_id, osm_snapshot_at, name, highway, oneway, osm_node_ids, geom, osm_tags)
+          SELECT id, #{timestamp}, coalesce(tags->>'name:zh', tags->>'name'), tags->>'highway',
+                 tags->>'oneway', nodes, ST_SetSRID(ST_GeomFromGeoJSON(line),4326), tags
+          FROM incoming ORDER BY id
+          ON CONFLICT (osm_way_id) DO UPDATE SET osm_snapshot_at=excluded.osm_snapshot_at,
+            name=excluded.name, highway=excluded.highway, oneway=excluded.oneway,
+            osm_node_ids=excluded.osm_node_ids, geom=excluded.geom, osm_tags=excluded.osm_tags
+          WHERE excluded.osm_snapshot_at > r.osm_snapshot_at
+             OR (excluded.osm_snapshot_at = r.osm_snapshot_at AND r.osm_tags IS NULL)
+          RETURNING old.osm_way_id IS NULL AS inserted,
+            old.osm_way_id IS NOT NULL AND (
+              old.osm_tags IS DISTINCT FROM new.osm_tags
+              OR old.osm_node_ids IS DISTINCT FROM new.osm_node_ids
+              OR ST_AsEWKB(old.geom) IS DISTINCT FROM ST_AsEWKB(new.geom)
+            ) AS updated
+        )
+        SELECT (SELECT count(*) FROM changed WHERE inserted) AS inserted,
+               (SELECT count(*) FROM changed WHERE updated) AS updated, jsonb_build_object(
+          'type','FeatureCollection','attribution','© OpenStreetMap contributors, ODbL 1.0 https://www.openstreetmap.org/copyright',
+          'snapshotAt', CAST(#{timestamp} AS timestamptz),
+          'features', coalesce(jsonb_agg(jsonb_build_object('type','Feature','id',id,'geometry',line,
+            'properties',jsonb_build_object('tags',tags,'nodes',nodes)) ORDER BY id),'[]'::jsonb))::text AS geojson
+        FROM incoming
+    </select>
+</mapper>

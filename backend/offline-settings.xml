@@ -1,0 +1,16 @@
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+  <profiles>
+    <profile>
+      <id>local-cache-aliases</id>
+      <repositories>
+        <repository><id>aliyun-public</id><url>file:///nonexistent-offline-repository</url></repository>
+        <repository><id>aliyun-public-a0090e0f60d105fa18f0ae523d2fcbf7c3329359</id><url>file:///nonexistent-offline-repository</url></repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository><id>aliyun-public</id><url>file:///nonexistent-offline-repository</url></pluginRepository>
+        <pluginRepository><id>aliyun-public-a0090e0f60d105fa18f0ae523d2fcbf7c3329359</id><url>file:///nonexistent-offline-repository</url></pluginRepository>
+      </pluginRepositories>
+    </profile>
+  </profiles>
+  <activeProfiles><activeProfile>local-cache-aliases</activeProfile></activeProfiles>
+</settings>

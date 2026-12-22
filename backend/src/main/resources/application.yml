@@ -1,0 +1,12 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+spring:
+  profiles:
+    default: postgis
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+  mvc:
+    problemdetails:
+      enabled: true

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.civicgis.mapper.BasemapKeyMapper">
+    <select id="load" resultType="org.civicgis.entity.EncryptedKey">
+        SELECT nonce, ciphertext FROM civic.basemap_key WHERE provider = #{provider}
+    </select>
+
+    <insert id="save">
+        INSERT INTO civic.basemap_key(provider, nonce, ciphertext)
+        VALUES (#{provider}, #{nonce}, #{ciphertext})
+        ON CONFLICT (provider) DO UPDATE SET nonce = excluded.nonce,
+            ciphertext = excluded.ciphertext, updated_at = now()
+    </insert>
+
+    <delete id="delete">
+        DELETE FROM civic.basemap_key WHERE provider = #{provider}
+    </delete>
+</mapper>
