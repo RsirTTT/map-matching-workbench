@@ -5,7 +5,7 @@ import { circular } from 'ol/geom/Polygon.js'
 import VectorLayer from 'ol/layer/Vector.js'
 import VectorSource from 'ol/source/Vector.js'
 import { fromLonLat } from 'ol/proj.js'
-import { Circle, Fill, Stroke, Style, Text } from 'ol/style.js'
+import { Circle, Fill, RegularShape, Stroke, Style, Text } from 'ol/style.js'
 import { formatCandidateProbability } from '../utils/model.js'
 
 export function createTrackLayers(reader) {
@@ -53,14 +53,20 @@ export function createTrackLayers(reader) {
   })
   const trackCoordinates = []
   const errorSource = new VectorSource({ wrapX: false })
-  function errorStyle(color, text) {
-    return new Style({
-      image: new Circle({ radius: 9, fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 2 }) }),
-      text: new Text({ text, font: 'bold 15px sans-serif', fill: new Fill({ color: '#fff' }), offsetY: 1 }),
-    })
-  }
-  const wrong = errorStyle('#c21433', '×')
-  const missed = errorStyle('#995000', '?')
+  // 圆和叉共用 GPS 点作为中心，避免文字基线导致偏移。
+  const wrong = [
+    new Style({ image: new Circle({
+      radius: 6, fill: new Fill({ color: '#c21433' }), stroke: new Stroke({ color: '#fff', width: 2 }),
+    }) }),
+    new Style({ image: new RegularShape({
+      points: 4, radius: 4, radius2: 0, angle: Math.PI / 4,
+      stroke: new Stroke({ color: '#fff', width: 1.6, lineJoin: 'round' }),
+    }), zIndex: 1 }),
+  ]
+  const missed = new Style({
+    image: new Circle({ radius: 9, fill: new Fill({ color: '#995000' }), stroke: new Stroke({ color: '#fff', width: 2 }) }),
+    text: new Text({ text: '?', font: 'bold 15px sans-serif', fill: new Fill({ color: '#fff' }), offsetY: 1 }),
+  })
   const errorLayer = new VectorLayer({
     source: errorSource,
     style: feature => feature.get('missed') ? missed : wrong,
