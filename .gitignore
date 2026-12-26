@@ -6,6 +6,7 @@ frontend/dist/
 frontend/.env*.local
 .DS_Store
 .local/
+.runtime/
 __pycache__/
 *.pyc
 /data/*.csv

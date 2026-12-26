@@ -54,6 +54,13 @@ ls "$(pg_config --sharedir)/extension/postgis.control"
 ```sh
 (cd frontend && npm ci && npm run build)
 (cd backend && mvn package)
+```
+
+**使用本机 PostgreSQL**。对已执行 000–006 脚本、已授权应用账号的实例，运行 `sh scripts/start-system.sh`，访问 [工作台](http://127.0.0.1:8080/)。默认连接 `127.0.0.1:5432/map_matching_workbench`，用户名 `mm_workbench_app`。可通过 `GIS_DB_URL`、`GIS_DB_USER`、`GIS_DB_PASSWORD` 覆盖连接参数。首次运行生成独立底图加密文件 `.runtime/basemap-key`，请私下备份。按 Ctrl+C 仅停止后端。本模式不管理数据库进程，不执行初始化或示例导入。
+
+**可选的独立测试实例**。以下 Python 启停、账号和样本管理命令仅用于独立实例。
+
+```sh
 python3 scripts/workbench.py start
 ```
 
@@ -125,7 +132,7 @@ python3 scripts/workbench.py example
 
 ## 日常开发
 
-- **前端热更新**。保持后端运行，执行 `(cd frontend && npm run dev)`，打开 [开发页面](http://127.0.0.1:5173/)。开发服务器将 `/api` 转发至本机 5174 端口。
+- **前端热更新**。保持后端运行，执行 `(cd frontend && npm run dev)`，打开 [开发页面](http://127.0.0.1:5173/)。开发服务器将 `/api` 转发至本机 8080 端口。使用独立测试实例时，在 `frontend/.env.development.local` 设置 `DEV_API_TARGET=http://127.0.0.1:5174`。
 - **环境配置**。[公共配置](frontend/.env) 设置默认经纬度和缩放级别，[开发配置](frontend/.env.development) 设置端口和代理。个人覆盖分别写到 `frontend/.env.local` 和 `frontend/.env.development.local`，修改后重新启动 Vite。打包版需重新构建。
 - **停止和更新**。执行 `python3 scripts/workbench.py stop` 会同时停止项目后端和项目数据库，保留本地数据。替换正在使用的 JAR 前先停止服务，再按构建步骤重新启动。重复执行 start 不会热更新。
 - **连接数据库**。本机地址为 `127.0.0.1:55440`，数据库为 `map_matching_workbench`，业务 schema 为 `civic`。如需 DataGrip 共用应用账号，在服务运行时执行 `python3 scripts/workbench.py datagrip`。此操作会设置本机登录密码并重启后端。如需自定义或更换密码，执行 `python3 scripts/workbench.py set-password`，按提示输入两次。仅支持英文字母、数字、下划线和短横线。密码保存在 Git 忽略的 `.local/workbench/datagrip-password.txt`，启动时通过 `GIS_DB_PASSWORD` 注入 Spring Boot。
