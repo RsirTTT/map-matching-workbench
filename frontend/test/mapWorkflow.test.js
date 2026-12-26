@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { effectScope, ref } from 'vue'
+import { effectScope, nextTick, ref } from 'vue'
 import GeoJSON from 'ol/format/GeoJSON.js'
 import { fromLonLat } from 'ol/proj.js'
 import { createTrackLayers } from '../src/map/createTrackLayers.js'
@@ -164,4 +164,59 @@ test('单点路段可替换、取消，旧多选必须明确选定且不可沿�
   assert.equal(canReuseAnnotation({ ...confirmed, roads: [a, b] }), false)
   assert.equal(canReuseAnnotation({ ...confirmed, roads: [{ ...a, changed: true }] }), false)
   assert.equal(canReuseAnnotation({ status: 'uncertain', roads: [] }), false)
+})
+
+test('播放时每个原始 GPS 点居中，暂停单步保留用户视角', async t => {
+  const layers = createTrackLayers(new GeoJSON())
+  layers.appendTrack(samples.map(p => ({ point: { coordinate: [p.lon, p.lat] } })))
+  const centers = []
+  let animating = true
+  const view = {
+    getAnimating: () => animating,
+    cancelAnimations: () => { animating = false },
+    setCenter: xy => centers.push(xy),
+  }
+  const map = { getView: () => view, getPixelFromCoordinate: () => [100, 100], getSize: () => [400, 300] }
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ roadId: null }))
+  const playback = setup(t, () => usePlayback({
+    map: ref({ showTrackPosition: (i, mode) => layers.moveCursor(map, i, mode), showRoadMatch() {} }),
+    trackSamples: samples, pointCount: ref(3), canPlay: ref(true),
+  }))
+  playback.startPlayback(0)
+  assert.equal(animating, false)
+  await playback.seek(1)
+  playback.followTrack.value = false
+  await nextTick()
+  map.getPixelFromCoordinate = () => [-100, 500]
+  await playback.seek(2)
+  assert.equal(centers.length, 2)
+  assert.deepEqual(layers.cursorLayer.getSource().getFeatures()[0].getGeometry().getCoordinates(),
+    fromLonLat([samples[2].lon, samples[2].lat]))
+  playback.followTrack.value = true
+  await nextTick()
+  assert.equal(centers.length, 3)
+  assert.deepEqual(centers.at(-1), fromLonLat([samples[2].lon, samples[2].lat]))
+  map.getPixelFromCoordinate = () => [100, 100]
+  playback.pauseAndSeek(2)
+  playback.inspectPoint(0)
+  assert.deepEqual(centers, samples.map(p => fromLonLat([p.lon, p.lat])))
+  playback.startPlayback(2)
+  assert.deepEqual(centers.at(-1), fromLonLat([samples[2].lon, samples[2].lat]))
+})
+
+test('跟随小步移动复用路网，跨范围刷新前保留旧图层', async t => {
+  const replies = []
+  t.mock.method(globalThis, 'fetch', () => new Promise(resolve => replies.push(resolve)))
+  const viewport = setup(t, useRoadViewport)
+  viewport.viewportChanged([121, 31, 121.01, 31.01], true)
+  viewport.viewportChanged([121.001, 31, 121.011, 31.01], true)
+  assert.equal(replies.length, 1)
+  replies[0](Response.json({ features: [{ id: 1 }], nextCursor: null }))
+  await new Promise(resolve => setImmediate(resolve))
+  viewport.viewportChanged([121.004, 31, 121.014, 31.01], true)
+  assert.equal(replies.length, 2)
+  assert.equal(viewport.roadCollection.value.features[0].id, 1)
+  replies[1](Response.json({ features: [{ id: 2 }], nextCursor: null }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(viewport.roadCollection.value.features[0].id, 2)
 })

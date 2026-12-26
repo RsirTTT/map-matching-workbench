@@ -26,11 +26,60 @@
             ) AS updated
         )
         SELECT (SELECT count(*) FROM changed WHERE inserted) AS inserted,
-               (SELECT count(*) FROM changed WHERE updated) AS updated, jsonb_build_object(
+               (SELECT count(*) FROM changed WHERE updated) AS updated, count(*) AS accepted, jsonb_build_object(
           'type','FeatureCollection','attribution','© OpenStreetMap contributors, ODbL 1.0 https://www.openstreetmap.org/copyright',
           'snapshotAt', CAST(#{timestamp} AS timestamptz),
           'features', coalesce(jsonb_agg(jsonb_build_object('type','Feature','id',id,'geometry',line,
             'properties',jsonb_build_object('tags',tags,'nodes',nodes)) ORDER BY id),'[]'::jsonb))::text AS geojson
         FROM incoming
+    </select>
+    <sql id="feature">
+        jsonb_build_object('type','Feature','id',osm_type || '/' || osm_id,
+          'geometry',ST_AsGeoJSON(geom)::jsonb,
+          'properties',jsonb_build_object('category',#{category},'tags',osm_tags,'members',members))
+    </sql>
+
+    <select id="upsertFeatures" resultType="org.civicgis.entity.RoadImportStats"
+            affectData="true" flushCache="true" useCache="false">
+        WITH parsed AS MATERIALIZED (
+          SELECT type AS osm_type, id AS osm_id, tags AS osm_tags, members,
+            ST_SetSRID(ST_GeomFromGeoJSON(shape),4326) AS geom
+          FROM jsonb_to_recordset(CAST(#{rows} AS jsonb))
+            AS f(type text, id bigint, tags jsonb, members jsonb, shape jsonb)
+        ), incoming AS MATERIALIZED (
+          SELECT * FROM parsed WHERE ST_IsValid(geom)
+        ), changed AS (
+          INSERT INTO civic.map_feature AS f
+            (category, osm_type, osm_id, osm_snapshot_at, osm_tags, members, geom)
+          SELECT #{category}, osm_type, osm_id, #{timestamp}, osm_tags, members, geom
+          FROM incoming ORDER BY osm_type, osm_id
+          ON CONFLICT (category, osm_type, osm_id) DO UPDATE SET
+            osm_snapshot_at=excluded.osm_snapshot_at, osm_tags=excluded.osm_tags,
+            members=excluded.members, geom=excluded.geom
+          WHERE excluded.osm_snapshot_at > f.osm_snapshot_at
+          RETURNING old.osm_id IS NULL AS inserted, old.osm_id IS NOT NULL AND (
+            old.osm_tags IS DISTINCT FROM new.osm_tags OR old.members IS DISTINCT FROM new.members
+            OR ST_AsEWKB(old.geom) IS DISTINCT FROM ST_AsEWKB(new.geom)) AS updated
+        )
+        SELECT (SELECT count(*) FROM changed WHERE inserted) AS inserted,
+               (SELECT count(*) FROM changed WHERE updated) AS updated, count(*) AS accepted,
+          jsonb_build_object('type','FeatureCollection',
+            'attribution','© OpenStreetMap contributors, ODbL 1.0 https://www.openstreetmap.org/copyright',
+            'snapshotAt',CAST(#{timestamp} AS timestamptz),
+            'features',coalesce(jsonb_agg(<include refid="feature"/>),'[]'::jsonb))::text AS geojson
+        FROM incoming
+    </select>
+
+    <select id="features" resultType="string">
+        WITH visible AS (
+          SELECT osm_type, osm_id, osm_tags, members, geom FROM civic.map_feature
+          WHERE category = #{category} AND ST_Intersects(geom, ST_MakeEnvelope(
+            #{box.west},#{box.south},#{box.east},#{box.north},4326))
+          ORDER BY osm_type, osm_id LIMIT 2001
+        )
+        SELECT jsonb_build_object('type','FeatureCollection',
+          'truncated',(SELECT count(*) > 2000 FROM visible),
+          'features',coalesce(jsonb_agg(<include refid="feature"/>),'[]'::jsonb))::text
+        FROM (SELECT * FROM visible LIMIT 2000) limited
     </select>
 </mapper>

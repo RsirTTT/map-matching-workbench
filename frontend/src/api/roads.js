@@ -14,11 +14,15 @@ export function matchRoads(body, signal) {
   return api('/roads/match', { method: 'POST', body, signal })
 }
 
-export function downloadRoads(id, source, bounds) {
-  const params = query({ id, source, bbox: bounds.join(',') })
+export function downloadRoads(id, source, bounds, category = 'roads') {
+  const params = query({ id, source, category, bbox: bounds.join(',') })
   return api('/roads/download?' + params, { method: 'POST', headers })
 }
 
 export function getDownloadProgress(id, signal) {
   return api('/roads/download/progress?' + query({ id }), { headers, signal })
+}
+
+export function listMapFeatures(category, bounds, signal) {
+  return api('/map-features?' + query({ category, bbox: bounds.join(',') }), { signal })
 }

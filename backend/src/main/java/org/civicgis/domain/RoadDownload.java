@@ -19,7 +19,7 @@ public final class RoadDownload {
     public record Way(String type, long id, Map<String, String> tags, List<Long> nodes, List<Point> geometry) {}
     public record Point(Double lon, Double lat) {}
     public record Row(long id, Map<String, String> tags, List<Long> nodes, List<List<Double>> coordinates) {}
-    public record Result(int received, int inserted, int updated, int unchanged, Instant snapshotAt, String geojson) {
+    public record Result(int received, int inserted, int updated, int unchanged, int skipped, Instant snapshotAt, String geojson) {
         @com.fasterxml.jackson.annotation.JsonProperty("changed")
         public int changed() { return inserted + updated; }
     }
@@ -44,7 +44,7 @@ public final class RoadDownload {
             progress = new Progress("receiving", 0, total, 0);
             int count;
             while ((count = stream.read(buffer)) != -1) {
-                if (out.size() + count > MAX_BYTES) throw unavailable("路网超过 16 MiB，请缩小范围");
+                if (out.size() + count > MAX_BYTES) throw unavailable("地图数据超过 16 MiB，请缩小范围");
                 out.write(buffer, 0, count);
                 progress = new Progress("receiving", out.size(), total, 0);
             }

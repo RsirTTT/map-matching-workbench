@@ -14,7 +14,7 @@
   </div>
   <main class="track-grid">
     <CivicMap ref="map" :evaluation-errors="report?.errors" @inspect-error="pauseAndSeek" :annotating="annotating" :marked-roads="markedRoads" :marked-range="markedRange"
-      @mark-road="panel?.toggleRoad($event)" :roads="roadCollection" @extent="viewportChanged" @roads-imported="roadsImported" @track-select="startPlayback" />
+      @mark-road="panel?.toggleRoad($event)" :roads="roadCollection" @extent="viewportChanged($event, playing && followTrack)" @roads-imported="roadsImported" @track-select="startPlayback" />
     <aside class="card side" aria-label="匹配调优与候选结果">
       <div id="road-download-slot"></div>
       <AnnotationPanel v-if="annotating" ref="panel" :track-id="selectedTrack" :point-no="currentPoint + 1"
@@ -139,6 +139,9 @@
           :disabled="locked || !canPlay" @input="moveTo($event.target.valueAsNumber)" />
       </label>
       <span class="point-count">{{ pointCount ? currentPoint + 1 : 0 }} / {{ pointCount }} 点</span>
+      <label class="playback-follow">
+        <input v-model="followTrack" type="checkbox" />跟随轨迹
+      </label>
       <label class="playback-speed">
         <span>回放速度</span>
         <input :disabled="annotating" v-model.number="playbackRate" type="range" min="0.5" max="2" step="0.05"
@@ -176,7 +179,7 @@ const {
 } = useRoadViewport()
 
 const {
-  currentPoint, playing, playbackRate, match, matching, matchError, matchingSettings, draft,
+  currentPoint, playing, followTrack, playbackRate, match, matching, matchError, matchingSettings, draft,
   inspectPoint, seek, pauseAndSeek, togglePlayback, startPlayback, applyMatchingSettings, resetPlayback,
 } = usePlayback({ map, trackSamples, pointCount, canPlay })
 
@@ -273,6 +276,7 @@ onMounted(loadHistory)
 }
 .track-picker label { font-weight: 600; }
 .playback-progress, .playback-speed { display: flex; align-items: center; gap: 10px; white-space: nowrap; min-width: 0; }
+.playback-follow { display: flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; }
 .playback-progress { flex: 1; }
 .playback-speed { width: clamp(190px, 21vw, 310px); }
 .point-count { font-size: .86rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -301,6 +305,11 @@ onMounted(loadHistory)
 .candidate-line strong { overflow-wrap: anywhere; }
 .candidate-line span { white-space: nowrap; }
 
+@media (max-width: 1100px) {
+  .playback-bar { gap: 10px; }
+  .playback-bar svg, .playback-speed > span:first-child { display: none; }
+  .playback-speed { width: 155px; }
+}
 @media (max-width: 940px) {
   .track-toolbar, .playback-bar { gap: 10px; padding: 10px 12px; }
   .track-picker label { display: none; }
@@ -320,6 +329,8 @@ onMounted(loadHistory)
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
     gap: 5px 10px; padding-bottom: max(10px, env(safe-area-inset-bottom));
   }
+  .track-actions { grid-column: 1 / -1; }
+  .playback-follow { grid-area: 3 / 2; }
   .playback-progress { grid-area: 1 / 1; }
   .point-count { grid-area: 1 / 2; text-align: right; }
   .playback-speed { width: 100%; }
@@ -329,13 +340,11 @@ onMounted(loadHistory)
   .track-actions .button { padding-inline: 6px; font-size: .8rem; }
 }
 @media (max-width: 520px) {
-  .track-actions, .playback-speed { grid-column: 1 / -1; }
   .track-actions .button { flex: 1; }
 }
 @media (max-width: 440px) {
   .track-picker { flex-basis: 100%; }
   .track-picker label { display: block; }
-  .playback-bar { grid-template-columns: auto minmax(0, 1fr); }
   .playback-speed { gap: 3px; }
   .point-count { font-size: .74rem; }
   .file-tools { flex-wrap: wrap; }

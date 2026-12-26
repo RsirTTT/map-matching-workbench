@@ -44,5 +44,5 @@ test('下载进度仅在已知总字节数时显示百分比', () => {
   const state = { phase: 'receiving', bytes: 1024, total: 4096 }
   assert.equal(downloadProgress(state).percent, 25)
   assert.deepEqual(downloadProgress({ ...state, total: -1 }), { label: '已接收 1.0 KiB' })
-  assert.equal(downloadProgress({ ...state, phase: 'writing', roads: 30 }).label, '正在写入 30 条道路')
+  assert.equal(downloadProgress({ ...state, phase: 'writing', roads: 30 }).label, '正在写入 30 条要素')
 })

@@ -266,4 +266,102 @@ class PostgisIntegrationTest {
         assertThat(annotations.get(id, 4).version()).isZero();
         assertThat(annotations.saveRange(id, 4, 5, range).inserted()).isEqualTo(2);
     }
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void featureImportsKeepTypesAndViaMembersSeparate() {
+        var box = "10,20,10.01,20.02";
+        var job = new RoadDownload.Job(java.util.UUID.randomUUID());
+        String data = """
+                {"osm3s":{"timestamp_osm_base":"2025-01-01T00:00:00Z"},"elements":[%s]}
+                """;
+        String poi = """
+                {"type":"way","id":7,"tags":{"amenity":"parking"},"center":{"lon":10.002,"lat":20.01}},
+                {"type":"node","id":7,"tags":{"amenity":"fuel"},"lon":10.005,"lat":20.01}
+                """;
+        var bytes = data.formatted(poi).getBytes();
+        assertThat(downloads.store(bytes, job, "service").inserted()).isEqualTo(2);
+        assertThat(downloads.store(bytes, job, "service").unchanged()).isEqualTo(2);
+        var newer = data.formatted(poi).replace("2025","2026").replace("fuel","charging_station");
+        assertThat(downloads.store(newer.getBytes(), job, "service").updated()).isOne();
+        assertThat(downloads.store(bytes, job, "service").changed()).isZero();
+        assertThat(downloads.features(box, "service")).contains("charging_station","way/7","node/7");
+        assertThat(downloads.features("9,20,9.01,20.02","service")).doesNotContain("node/7");
+        String light = """
+                {"type":"node","id":8,"tags":{"highway":"traffic_signals"},"lon":10.004,"lat":20.01}
+                """;
+        assertThat(downloads.store(data.formatted(light).getBytes(),job,"traffic").inserted()).isOne();
+        String turn = """
+                {"type":"relation","id":9,"tags":{"type":"restriction","restriction":"no_left_turn"},
+                 "members":[{"type":"way","ref":3,"role":"from"},
+                 {"type":"node","ref":8,"role":"via","lon":10.004,"lat":20.01},
+                 {"type":"way","ref":4,"role":"to"}]}
+                """;
+        var result = downloads.store(data.formatted(turn).getBytes(),job,"restriction");
+        assertThat(result.geojson()).contains("via","no_left_turn","10.004");
+        assertThat(downloads.features(box,"traffic")).contains("traffic_signals").doesNotContain("no_left_turn");
+        var orphan = turn.replace("via", "bad").replace(":9,", ":10,");
+        var mixed = downloads.store(data.formatted(turn + "," + orphan).getBytes(), job, "restriction");
+        assertThat(mixed.received()).isEqualTo(2);
+        assertThat(mixed.unchanged()).isOne();
+        assertThat(mixed.skipped()).isOne();
+        assertThat(mixed.geojson()).doesNotContain("relation/10");
+        assertThatThrownBy(() -> RoadDownloadServiceImpl.query(box,"arbitrary"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThat(RoadDownloadServiceImpl.query(box,"service")).contains("out center").doesNotContain("@");
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "GIS_LIVE_FEATURES", matches = "asia|global")
+    @org.springframework.transaction.annotation.Transactional
+    void liveMapFeatures() {
+        var checks = new org.assertj.core.api.SoftAssertions();
+        for (var category : List.of("traffic", "service", "restriction")) {
+            try {
+                var data = downloads.download("121.47,31.22,121.48,31.23", java.util.UUID.randomUUID(),
+                        System.getenv("GIS_LIVE_FEATURES"), category);
+                System.out.println("Live feature " + category + " " + data.received() + " skipped " + data.skipped());
+                checks.assertThat(data.received() - data.skipped()).as(category).isPositive();
+            } catch (org.springframework.web.server.ResponseStatusException error) {
+                System.out.println("Live feature " + category + " " + error.getReason());
+                checks.fail(category + " " + error.getReason());
+            }
+        }
+        checks.assertAll();
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void pointLineAndPolygonDownloads() {
+        var box = "10,20,10.01,20.02";
+        var job = new RoadDownload.Job(java.util.UUID.randomUUID());
+        String data = """
+                {"osm3s":{"timestamp_osm_base":"2026-01-01T00:00:00Z"},"elements":[%s]}
+                """;
+        String point = """
+                {"type":"node","id":7,"tags":{"name":"测试"},"lon":10.004,"lat":20.01}
+                """;
+        for (String id : List.of("food","shopping","health","education","transit","lodging","leisure","public")) {
+            assertThat(RoadDownloadServiceImpl.query(box,id)).contains("out center").doesNotContain("@");
+            assertThat(downloads.store(data.formatted(point).getBytes(), job, id).inserted()).isOne();
+            assertThat(downloads.features(box,id)).contains("Point","node/7");
+        }
+        String way = """
+                {"type":"way","id":11,"tags":{"name":"测试"},"geometry":[
+                {"lon":10,"lat":20},{"lon":10.005,"lat":20},{"lon":10,"lat":20.01}%s]}
+                """;
+        for (String id : List.of("rail","river")) {
+            assertThat(RoadDownloadServiceImpl.query(box,id)).contains("out geom");
+            assertThat(downloads.store(data.formatted(way.formatted("")).getBytes(), job, id).geojson()).contains("LineString");
+        }
+        for (String id : List.of("building","park","water")) {
+            assertThat(RoadDownloadServiceImpl.query(box,id)).contains("is_closed","out geom").doesNotContain("@");
+            var ring = way.formatted(",{\"lon\":10,\"lat\":20}");
+            var batch = data.formatted(ring + "," + way.formatted("").replace(":11,",":12,")).getBytes();
+            var result = downloads.store(batch, job, id);
+            assertThat(result.inserted()).isOne();
+            assertThat(result.skipped()).isOne();
+            assertThat(downloads.store(batch, job, id).unchanged()).isOne();
+            assertThat(downloads.features(box,id)).contains("Polygon","way/11").doesNotContain("way/12");
+        }
+    }
 }

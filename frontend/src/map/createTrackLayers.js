@@ -127,10 +127,18 @@ export function createTrackLayers(reader) {
     }
     trackSource.addFeatures(markers)
   }
-  function moveCursor(map, index) {
+  function moveCursor(map, index, mode = 'reveal') {
     const coordinate = trackCoordinates[index]
     playbackCursor.setGeometry(new Point(coordinate))
     if (!cursorSource.hasFeature(playbackCursor)) cursorSource.addFeature(playbackCursor)
+    if (mode === 'fixed') return
+    if (mode === 'center') {
+      const view = map.getView()
+      // 防止刚载入轨迹时的缩放动画把中心拉回全轨迹范围。
+      if (view.getAnimating()) view.cancelAnimations()
+      view.setCenter(coordinate)
+      return
+    }
     const pixel = map.getPixelFromCoordinate(coordinate)
     const size = map.getSize()
     if (pixel && size && (pixel[0] < 24 || pixel[1] < 24 || pixel[0] > size[0] - 24 || pixel[1] > size[1] - 24)) {

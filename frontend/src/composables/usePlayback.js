@@ -6,6 +6,7 @@ import { matchingWindow } from '../utils/track.js'
 export function usePlayback({ map, trackSamples, pointCount, canPlay }) {
   const currentPoint = ref(0)
   const playing = ref(false)
+  const followTrack = ref(true)
   const playbackRate = ref(0.5)
   const match = ref(null)
   const matching = ref(false)
@@ -26,7 +27,8 @@ export function usePlayback({ map, trackSamples, pointCount, canPlay }) {
 
   async function seek(index) {
     currentPoint.value = index
-    map.value.showTrackPosition(index)
+    const mode = followTrack.value ? 'center' : 'fixed'
+    map.value.showTrackPosition(index, playing.value ? mode : 'reveal')
     const signal = matchRequest.start()
     matching.value = true
     matchError.value = ''
@@ -60,6 +62,9 @@ export function usePlayback({ map, trackSamples, pointCount, canPlay }) {
   }
 
   watch(playbackRate, schedulePlaybackStep)
+  watch(followTrack, enabled => {
+    if (enabled && playing.value) map.value.showTrackPosition(currentPoint.value, 'center')
+  })
 
   async function playbackStep(index, run) {
     await seek(index)
@@ -118,7 +123,7 @@ export function usePlayback({ map, trackSamples, pointCount, canPlay }) {
   onScopeDispose(resetPlayback)
 
   return {
-    currentPoint, playing, playbackRate, match, matching, matchError, matchingSettings, draft,
+    currentPoint, playing, followTrack, playbackRate, match, matching, matchError, matchingSettings, draft,
     inspectPoint, seek, pauseAndSeek, togglePlayback, startPlayback, applyMatchingSettings, resetPlayback,
   }
 }

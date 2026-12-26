@@ -15,8 +15,8 @@ export function downloadableExtent(bounds) {
 }
 
 export function downloadProgress({ phase, bytes, total, roads }) {
-  if (phase === 'writing') return { label: '正在写入 ' + roads + ' 条道路' }
-  if (phase === 'validating') return { label: '正在校验道路与节点' }
+  if (phase === 'writing') return { label: '正在写入 ' + roads + ' 条要素' }
+  if (phase === 'validating') return { label: '正在校验地图数据' }
   if (phase !== 'receiving') return { label: '正在等待 Overpass 响应' }
   const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(2) + ' MiB'
   const label = '已接收 ' + size(bytes)

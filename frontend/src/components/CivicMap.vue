@@ -26,18 +26,26 @@
           </select>
         </label>
         <div class="layer-switches">
-          <label :title="localHybrid() ? '混合模式已叠加本机路网与路名' : undefined">
-            <input :checked="showRoads || localHybrid()" :disabled="annotating || localHybrid()" type="checkbox" @change="showRoads = $event.target.checked" /> 路网
-          </label>
-          <label><input :disabled="annotating" v-model="showTrack" type="checkbox" /> 原始轨迹</label>
           <button class="button secondary map-icon download-trigger" type="button"
-            aria-label="下载 OSM 路网数据" aria-controls="road-download-slot"
+            aria-label="下载 OSM 地图数据" aria-controls="road-download-slot"
             v-on="hintEvents" @keydown.esc.stop="hideMapHint"
             :aria-expanded="downloadOpen && !downloadPanel?.collapsed" @click="toggleDownload">
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
             </svg>
           </button>
+          <button type="button" class="button secondary" popovertarget="map-layer-menu" @click="positionLayers">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+              <path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" />
+            </svg>
+            图层
+          </button>
+          <div id="map-layer-menu" ref="layerMenu" popover="auto" role="group" aria-label="图层显示">
+            <label><input :disabled="annotating" v-model="showTrack" type="checkbox" /> 原始轨迹与匹配结果</label>
+            <small v-if="annotating">标注时保持路网和轨迹可见</small>
+            <small v-else-if="localHybrid()">混合模式需要显示路网</small>
+            <MapCategories v-model="displayed" :locked-roads="annotating || localHybrid()" :warnings="overlayWarnings" />
+          </div>
         </div>
       </div>
       <button class="button secondary map-icon" type="button" aria-label="返回默认视图"
@@ -82,14 +90,24 @@
       </Teleport>
       <Teleport v-if="downloadOpen" to="#road-download-slot">
         <RoadDownload ref="downloadPanel" :map="map" @close="downloadOpen = false"
-          @imported="closeRoad(); showRoads = true; emit('roads-imported')" />
+          @imported="imported" />
       </Teleport>
     </div>
     <div ref="mapFrame" class="map-frame" :class="{ 'provider-active': providerStatus === 'ready' && basemapKind !== 'google' }">
-      <div ref="target" class="map" tabindex="0" aria-label="二维轨迹地图，可用方向键平移，按住 Shift 点击可查看重叠道路" />
-      <section v-if="roadInfo" class="road-info" :class="{ left: roadInfo.left }" aria-label="道路详情" aria-live="polite">
-        <button type="button" aria-label="关闭道路详情" @click="closeRoad">×</button>
+      <div ref="target" class="map" tabindex="0" aria-label="二维轨迹地图，可用方向键平移，按住 Shift 点击可查看重叠要素" />
+      <section v-if="roadInfo" class="road-info" :class="{ left: roadInfo.left }" aria-label="地图要素详情" aria-live="polite">
+        <button type="button" aria-label="关闭要素详情" @click="closeRoad">×</button>
+        <select v-if="choices.length > 1" aria-label="选择重叠要素" :value="roadInfo.index"
+          @change="inspectChoice(Number($event.target.value))">
+          <option v-for="(item, i) in choices" :key="item.key" :value="i">{{ item.label }}</option>
+        </select>
         <p v-if="roadInfo.error" role="alert">{{ roadInfo.error }}</p>
+        <template v-else-if="roadInfo.rows">
+          <h3>{{ roadInfo.title }}</h3>
+          <dl><template v-for="([label, value], i) in roadInfo.rows" :key="i">
+            <dt>{{ label }}</dt><dd>{{ value }}</dd>
+          </template></dl>
+        </template>
         <template v-else-if="roadInfo.detail">
           <h3>{{ roadInfo.detail.name || '未命名道路' }}</h3>
           <dl>
@@ -100,21 +118,21 @@
             <dt>快照日期</dt><dd>{{ roadInfo.detail.snapshotAt.slice(0, 10) }}</dd>
             <dt>几何节点</dt><dd>{{ roadInfo.detail.nodeCount }} 个</dd>
           </dl>
-          <details v-if="roadInfo.tags">
-            <summary>全部 OSM 标签（{{ Object.keys(roadInfo.tags).length }}）</summary>
-            <dl><template v-for="(value, key) in roadInfo.tags" :key="key">
-              <dt>{{ key }}</dt><dd>{{ value }}</dd>
-            </template></dl>
-          </details>
-          <small v-else>旧样本缺少完整标签，可下载此区域补充。</small>
+          <small v-if="!roadInfo.tags">旧样本缺少完整标签，可下载此区域补充。</small>
         </template>
         <p v-else>正在读取道路…</p>
+        <details v-if="roadInfo.tags" :key="choices[roadInfo.index].key">
+          <summary>全部 OSM 标签（{{ Object.keys(roadInfo.tags).length }}）</summary>
+          <dl><template v-for="(value, key) in roadInfo.tags" :key="key">
+            <dt>{{ key }}</dt><dd>{{ value }}</dd>
+          </template></dl>
+        </details>
       </section>
     </div>
     <div class="map-footer">
       <div class="map-legend">
         <span v-if="annotating">蓝色为人工选择 · 点击路段添加或移除</span>
-        <span v-else title="与轨迹重叠时，按住 Shift 点击"><i class="road-dot"></i>点击道路查看详情</span>
+        <span v-else title="与轨迹重叠时，按住 Shift 点击"><i class="road-dot"></i>点击地图要素查看详情</span>
         <span><i class="track-dot"></i>原始 GPS 点及连线</span>
         <span><i class="playback-dot"></i>回放位置</span>
         <span v-if="!annotating"><i class="match-dot"></i>选中道路</span>
@@ -130,9 +148,11 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useBasemap } from '../composables/useBasemap.js'
 import { createTrackLayers } from '../map/createTrackLayers.js'
+import { createOverlay, featureInfo, overlays } from '../map/osmFeatures.js'
+import MapCategories from './MapCategories.vue'
 import RoadDownload from './RoadDownload.vue'
 import Map from 'ol/Map.js'
 import View from 'ol/View.js'
@@ -144,7 +164,7 @@ import VectorSource from 'ol/source/Vector.js'
 import { fromLonLat, transformExtent } from 'ol/proj.js'
 import { defaults as defaultControls } from 'ol/control/defaults.js'
 import ScaleLine from 'ol/control/ScaleLine.js'
-import { Fill, Stroke, Style, Text } from 'ol/style.js'
+import { Circle, Fill, Stroke, Style, Text } from 'ol/style.js'
 import { latestRequest } from '../api/http.js'
 import { getRoad } from '../api/roads.js'
 import { defaultView } from '../map/defaultView.js'
@@ -184,9 +204,45 @@ function toggleDownload() {
   if (downloadOpen.value) downloadPanel.value.toggle()
   else downloadOpen.value = true
 }
+const layerMenu = ref(null)
+function positionLayers(event) {
+  const { left, bottom } = event.currentTarget.getBoundingClientRect()
+  const style = layerMenu.value.style
+  style.left = Math.max(8, Math.min(left, window.innerWidth - 228)) + 'px'
+  style.top = bottom + 6 + 'px'
+  style.maxHeight = 'calc(100dvh - ' + (bottom + 14) + 'px)'
+}
+
 const showRoads = ref(true)
 const showTrack = ref(true)
 const reader = new GeoJSON({ dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' })
+const visibleOverlays = ref([])
+const overlayWarnings = ref({})
+const extraLayers = overlays.map(item => createOverlay(item, reader, message => {
+  overlayWarnings.value[item.id] = message
+}))
+let viewBounds
+const displayed = computed({
+  get: () => showRoads.value || localHybrid() ? ['roads', ...visibleOverlays.value] : visibleOverlays.value,
+  set(ids) {
+    if (!props.annotating && !localHybrid()) showRoads.value = ids.includes('roads')
+    for (const item of extraLayers) {
+      const visible = ids.includes(item.id)
+      if (visible !== visibleOverlays.value.includes(item.id)) item.update(viewBounds, visible, true)
+    }
+    visibleOverlays.value = ids.filter(id => id !== 'roads')
+  },
+})
+
+function imported(id) {
+  if (id !== 'roads') {
+    extraLayers.find(item => item.id === id).refresh(viewBounds)
+    return
+  }
+  closeRoad()
+  emit('roads-imported')
+}
+
 const roadSource = new VectorSource({ wrapX: false, attributions: OSM_ATTRIBUTION })
 const {
   errorLayer, showErrors, trackLayer, rangeLayer, showRange, cursorLayer, matchLayer, matchLabels, clearFeatures, appendTrack,
@@ -217,7 +273,11 @@ const pickedLayer = new VectorLayer({
   source: pickedSource,
   style: [
     new Style({ stroke: new Stroke({ color: '#fff', width: 9 }) }),
-    new Style({ stroke: new Stroke({ color: '#1564cf', width: 6 }) }),
+    new Style({
+      stroke: new Stroke({ color: '#1564cf', width: 6 }),
+      fill: new Fill({ color: '#1564cf24' }),
+      image: new Circle({ radius: 9, stroke: new Stroke({ color: '#1564cf', width: 3 }), fill: new Fill({ color: '#ffffff40' }) }),
+    }),
   ],
 })
 const roadTypes = {
@@ -228,30 +288,53 @@ const roadTypes = {
 }
 const directions = { yes: '正向单行', '1': '正向单行', true: '正向单行', '-1': '反向单行', no: '双向' }
 
+// 保留命中的原始要素，切换重叠项时无需重新点图。
+let choices = []
 function closeRoad() {
   roadRequest.cancel()
   pickedSource.clear()
   roadInfo.value = null
+  choices = []
 }
 
-async function inspectRoad(event) {
+function inspectFeatures(event) {
   closeRoad()
-  const hit = map.forEachFeatureAtPixel(event.pixel, (feature) =>
-    feature.getGeometry().getType() === 'LineString' ? feature : undefined, {
-    layerFilter: (layer) => layer === roadLayer || layer === matchLayer,
+  const seen = new Set()
+  map.forEachFeatureAtPixel(event.pixel, (feature, layer) => {
+    const road = layer === roadLayer || layer === matchLayer
+    const type = feature.getGeometry().getType()
+    if (road && type !== 'LineString') return
+    const key = (road ? 'roads' : feature.get('category')) + ':' + feature.getId()
+    if (seen.has(key)) return
+    seen.add(key)
+    const name = road ? '道路' : overlays.find(item => item.id === feature.get('category')).name
+    const priority = road && event.originalEvent.shiftKey ? -1 : ['Point', 'LineString', 'Polygon'].indexOf(type)
+    choices.push({ feature, road, key, priority, label: name + ' · ' + feature.getId() })
+  }, {
+    layerFilter: layer => layer === roadLayer || layer === matchLayer || extraLayers.some(item => item.layer === layer),
     hitTolerance: 5,
   })
-  if (!hit) return
-  const id = hit.getId()
-  pickedSource.addFeature(new Feature(hit.getGeometry()))
+  if (!choices.length) return
+  choices.sort((a, b) => a.priority - b.priority)
+  inspectChoice(0, event.pixel[0] > map.getSize()[0] / 2)
+}
+
+async function inspectChoice(index, left = roadInfo.value.left) {
+  const { feature, road } = choices[index]
+  roadRequest.cancel()
+  pickedSource.clear()
+  pickedSource.addFeature(new Feature(feature.getGeometry()))
+  if (!road) {
+    roadInfo.value = { left, index, ...featureInfo(feature) }
+    return
+  }
   const signal = roadRequest.start()
-  const left = event.pixel[0] > map.getSize()[0] / 2
-  roadInfo.value = { left }
+  roadInfo.value = { left, index }
   try {
-    const detail = await getRoad(id, signal)
-    if (!signal.aborted) roadInfo.value = { left, detail, tags: detail.tagsJson ? JSON.parse(detail.tagsJson) : null }
+    const detail = await getRoad(feature.getId(), signal)
+    if (!signal.aborted) roadInfo.value = { left, index, detail, tags: detail.tagsJson ? JSON.parse(detail.tagsJson) : null }
   } catch (error) {
-    if (!signal.aborted) roadInfo.value = { left, error: error.message }
+    if (!signal.aborted) roadInfo.value = { left, index, error: error.message }
   }
 }
 
@@ -267,8 +350,8 @@ function clearTrack() {
   clearFeatures()
 }
 
-function showTrackPosition(index) {
-  moveCursor(map, index)
+function showTrackPosition(index, mode) {
+  moveCursor(map, index, mode)
 }
 
 function selectFeature(event) {
@@ -290,7 +373,7 @@ function selectFeature(event) {
     }
   }
   const hit = map.hasFeatureAtPixel(event.pixel, { layerFilter: (layer) => layer === trackLayer, hitTolerance: 8 })
-  if (!hit || event.originalEvent.shiftKey) return inspectRoad(event)
+  if (!hit || event.originalEvent.shiftKey) return inspectFeatures(event)
   closeRoad()
   emit('track-select', nearestIndex(event.coordinate))
 }
@@ -303,7 +386,11 @@ function syncExtent() {
   const size = map.getSize()
   if (!size?.[0] || !size[1]) return
   const [w, s, e, n] = transformExtent(map.getView().calculateExtent(size), 'EPSG:3857', 'EPSG:4326')
-  emit('extent', [Math.max(-180, w), Math.max(-85.05112878, s), Math.min(180, e), Math.min(85.05112878, n)])
+  viewBounds = [Math.max(-180, w), Math.max(-85.05112878, s), Math.min(180, e), Math.min(85.05112878, n)]
+  emit('extent', viewBounds)
+  for (const item of extraLayers) {
+    if (visibleOverlays.value.includes(item.id)) item.update(viewBounds, true)
+  }
 }
 function reset() {
   map.getView().animate({ center: fromLonLat(center), zoom: zoom, duration: 220 })
@@ -329,7 +416,9 @@ watch(() => props.evaluationErrors, errors => {
   if (errors?.length) showTrack.value = true
   showErrors(errors)
 })
-watch([showRoads, showTrack], closeRoad)
+watch([showRoads, showTrack, visibleOverlays], () => {
+  if (roadInfo.value) closeRoad()
+})
 watch(showRoads, (value) => roadLayer.setVisible(value))
 watch(showTrack, (value) => {
   errorLayer.setVisible(value)
@@ -347,7 +436,9 @@ watch(() => props.roads, (collection) => {
 onMounted(() => {
   map = new Map({
     target: target.value,
-    layers: [backdrop, roadLayer, roadNames, matchLayer, trackLayer, pickedLayer, rangeLayer, cursorLayer, matchLabels, errorLayer],
+    layers: [backdrop, ...extraLayers.filter(item => item.area).map(item => item.layer),
+      roadLayer, roadNames, ...extraLayers.filter(item => !item.area).map(item => item.layer),
+      matchLayer, trackLayer, pickedLayer, rangeLayer, cursorLayer, matchLabels, errorLayer],
     view: new View({ center: fromLonLat(center), zoom: zoom, minZoom: 4, maxZoom: 19 }),
     controls: defaultControls({
       attributionOptions: { collapsible: false },
@@ -360,6 +451,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   closeRoad()
+  extraLayers.forEach(item => item.cancel())
   map?.setTarget(undefined)
 })
 
@@ -387,6 +479,7 @@ defineExpose({ appendTrack, clearTrack, fitTrack, showTrackPosition, showRoadMat
 }
 .road-info.left { left: 10px; right: auto; }
 .road-info button { float: right; background: transparent; border: 0; color: var(--muted); font-size: 20px; line-height: 1; }
+.road-info select { width: calc(100% - 32px); margin-bottom: 8px; font-size: .8rem; }
 .road-info h3 { overflow-wrap: anywhere; }
 .road-info dl { display: grid; grid-template-columns: auto 1fr; gap: 6px; margin: 10px 0 0; }
 .road-info dt { color: var(--muted); }
@@ -413,13 +506,21 @@ defineExpose({ appendTrack, clearTrack, fitTrack, showTrackPosition, showRoadMat
   padding: 5px 9px; color: #fff; background: #263849; border-radius: 4px;
   font-size: .78rem; white-space: nowrap;
 }
-.layer-switches { display: flex; align-items: center; gap: 12px; border-left: 1px solid var(--line); padding-left: 12px; }
+#map-layer-menu {
+  position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(220px, calc(100vw - 16px));
+  padding: 6px; background: var(--paper); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 5px; box-shadow: 0 4px 16px #13294326; font-size: .85rem; white-space: normal; overflow: auto;
+}
+#map-layer-menu label { min-height: 34px; padding: 0 8px; cursor: pointer; border-radius: 3px; }
+#map-layer-menu label:hover { background: var(--tint); }
+#map-layer-menu small { display: block; color: var(--muted); padding: 0 8px 5px; }
+.layer-switches:has(:popover-open) [popovertarget] { color: var(--accent); border-color: var(--accent); }
+.layer-switches { display: flex; align-items: center; gap: 8px; }
 @container (max-width: 690px) {
   .basemap-picker span { display: none; }
 }
 @container (max-width: 590px) {
   .map-layers, .layer-switches { gap: 5px; }
-  .layer-switches { padding-left: 5px; }
 }
 
 .map-footer { border-top: 1px solid var(--line); }
