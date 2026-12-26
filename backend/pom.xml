@@ -12,7 +12,7 @@
   <groupId>org.civicgis</groupId>
   <artifactId>map-matching-workbench</artifactId>
   <version>0.1.0</version>
-  <name>Map Matching Workbench</name>
+  <name>MapLab</name>
   <properties>
     <java.version>17</java.version>
     <postgresql.version>42.7.14</postgresql.version>

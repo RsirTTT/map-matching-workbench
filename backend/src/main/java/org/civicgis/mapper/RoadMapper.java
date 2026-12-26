@@ -16,5 +16,9 @@ public interface RoadMapper {
 
     String viewport(@Param("extent") Rules.Bbox extent, @Param("after") Long after, @Param("limit") int limit);
 
+    List<RoadLinkEntity> routingRoads(@Param("extent") Rules.Bbox extent);
+
+    List<String> turnRules(@Param("extent") Rules.Bbox extent);
+
     List<RoadLinkEntity> matchingRoads(@Param("extent") Rules.Bbox extent);
 }

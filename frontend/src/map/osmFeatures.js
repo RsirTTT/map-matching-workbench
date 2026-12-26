@@ -81,24 +81,40 @@ export function featureInfo(feature) {
   return { title: tags['name:zh'] || tags.name || kind || layer.name, rows, tags }
 }
 
-export function createOverlay({ id, name, color }, reader, notify) {
-  const source = new VectorSource({ wrapX: false, attributions: ATTRIBUTION })
-  const image = new Circle({ radius: 5, fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 1.6 }) })
+export function defaultStyle(item) {
+  const { id, color } = item
+  if (lines.some(line => line.id === id)) return { kind: 'line', color, size: 2, dashed: id === 'rail' }
+  if (areas.some(area => area.id === id)) return { kind: 'area', color, border: color, size: 1, transparency: 80 }
+  return { kind: 'point', color, size: 5 }
+}
+
+export function layerStroke({ color, size, dashed }) {
+  return new Stroke({ color, width: size, lineDash: dashed ? [size * 3, size * 1.5] : undefined })
+}
+
+export function overlayStyle(name, settings) {
+  const { kind, size, color, border, transparency } = settings
+  if (kind === 'line') return new Style({ stroke: layerStroke(settings) })
+  if (kind === 'area') {
+    const alpha = Math.round(255 * (100 - transparency) / 100).toString(16).padStart(2, '0')
+    return new Style({ fill: new Fill({ color: color + alpha }), stroke: new Stroke({ color: border, width: size }) })
+  }
+  const image = new Circle({ radius: size, fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 1.6 }) })
   const dot = new Style({ image })
-  const areaStyle = new Style({ fill: new Fill({ color: color + '33' }), stroke: new Stroke({ color, width: 1 }) })
-  const lineStyle = new Style({ stroke: new Stroke({ color, width: 2, lineDash: id === 'rail' ? [6, 3] : undefined }) })
+  return (feature, resolution) => {
+    if (resolution > 2) return dot
+    const tags = feature.get('tags')
+    const text = tags['name:zh'] || tags.name || featureKind(tags) || name
+    return new Style({ image, text: new Text({ text, offsetY: -9 - size, font: '12px sans-serif',
+      fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 3 }) }) })
+  }
+}
+
+export function createOverlay(item, reader, notify) {
+  const { id, name } = item
+  const source = new VectorSource({ wrapX: false, attributions: ATTRIBUTION })
   const layer = new VectorLayer({
-    source, visible: false, declutter: id,
-    style(feature, resolution) {
-      const type = feature.getGeometry().getType()
-      if (type === 'Polygon') return areaStyle
-      if (type === 'LineString') return lineStyle
-      if (resolution > 2) return dot
-      const tags = feature.get('tags')
-      const text = tags['name:zh'] || tags.name || featureKind(tags) || name
-      return new Style({ image, text: new Text({ text, offsetY: -14, font: '12px sans-serif',
-        fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 3 }) }) })
-    },
+    source, visible: false, declutter: id, style: overlayStyle(name, defaultStyle(item)),
   })
   const request = latestRequest()
   let coverage

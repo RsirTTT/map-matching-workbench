@@ -1,10 +1,24 @@
-# Map Matching Workbench · 地图匹配工作台
+# MapLab
 
-用一条带定位误差的 GPS 轨迹，观察车辆经过路口时，算法为什么会选中某一条路。你可以暂停回放、修改参数，在同一个点比较候选道路、投影距离和相对得分。
+MapLab 基于 OSM 路网，支持地图匹配和路线规划。在「地图匹配」中回放 GPS 轨迹、调整参数，用人工标注评估匹配准确率。在「路线规划」中选取起终点，对比不同算法的路线、搜索耗时和展开节点数。
 
-![地图匹配工作台全景：上海黄浦模拟轨迹回放、匹配参数和候选道路得分](docs/images/workbench.png)
+[![MapLab 在上海黄浦第 33 个模拟轨迹点对比三条候选路段](docs/images/lab-match.png)](docs/images/lab-match.png)
+
+*第 33 点位于金陵中路和龙门路附近。三条候选路段的相对得分接近，绿色为选中路段，蓝色虚线圈为搜索范围。*
+
+| 区间标注 | 多路线规划 |
+| --- | --- |
+| [![选中淮海中路，预览第 60 至 82 点的区间标注](docs/images/lab-range.png)](docs/images/lab-range.png) | [![双向 A* 配合 Yen 生成三条路线并显示搜索统计](docs/images/lab-route.png)](docs/images/lab-route.png) |
+| 拖动双滑块选取连续轨迹，在地图上点选路段。图中预计新增 23 个标注，保存时自动跳过已标注点。 | 本例得到 508、515 和 534 米三条路线。点击方案查看途经道路，面板展示本次搜索耗时和展开节点数。 |
+
+<details>
+<summary>展开查看早期版本的轨迹回放</summary>
+
+![MapLab 全景：上海黄浦模拟轨迹回放、匹配参数和候选道路得分](docs/images/workbench.png)
 
 *上海黄浦 · 240 点模拟轨迹。回放至第 67 点时，工作台选中淮海中路，偏移约 1 米。*
+
+</details>
 
 ### 功能预览
 
@@ -18,9 +32,26 @@
 | [![Google 卫星影像的空白密钥配置弹窗](docs/images/google-key.png)](docs/images/google-key.png) | [![选中淮海中路后显示道路属性与 OSM 标签入口](docs/images/road-detail.png)](docs/images/road-detail.png) |
 | 首次选择 Google 时弹出密钥配置窗口。图中尚未启用 Google，背景仍为 Sentinel-2。 | 点击路段查看编号、类型、方向和长度。与轨迹重叠时按住 Shift 点击。 |
 
+### 从下载到查看图层
+
+| 按点、线、面选择数据 | 调整图层样式 |
+| --- | --- |
+| [![展开下载类别，勾选交通设施、驾车服务、道路与建筑轮廓](docs/images/osm-categories.png)](docs/images/osm-categories.png) | [![在图层菜单中把道路改成蓝色、3 像素宽的实线](docs/images/layer-style.png)](docs/images/layer-style.png) |
+| 展开类别，按需勾选子项。下载后在「图层」里控制显示。 | 点击子项右侧的彩色图标即可预览。点可调半径，线可调宽度和虚实，面可调填充、透明度和边线。 |
+
+**查看要素详情**　打开「点 · POI 兴趣点」中的「驾车服务」，点击停车场图标，查看 OSM 编号、代表点坐标和原始标签。多个要素重叠时，可在详情框顶部切换。
+
+[![选中上海黄浦停车场，地图高亮代表点并显示驾车服务详情](docs/images/feature-detail.png)](docs/images/feature-detail.png)
+
 地图与路网 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。影像由 [EOX](https://s2maps.eu/) 提供，包含经处理的 2024 年 Copernicus Sentinel 数据。
 
 **首次启动只建表，路网、轨迹和底图密钥表均为空。** 已有实例保留原数据。可导入自己的 TXT 或手动执行一份示例 SQL。回放和匹配无需地图密钥，下载 OSM 路网和显示在线底图需要联网。
+
+### 本地路线规划
+
+在左上角切到「路线规划」，依次点击地图设置起点和终点，选择单向或双向 Dijkstra、A*，设置方案上限和备选策略，再点「开始规划」。点击方案可切换里程和道路明细。蓝线是选中路线，灰线是备选路线，虚线是选点与道路之间的偏移。可交换起终点、重新取点或点击「查看全程」。切换模式会暂停回放并保留原轨迹进度。
+
+首次使用请先下载覆盖起终点和周边的道路、转向限制。路线只基于本机已有数据和局部搜索范围计算，适合算法调试，不用于实际行车导航。[算法与限制](docs/road-track.md#本地路线规划)
 
 ## 第一次运行
 
@@ -56,7 +87,7 @@ ls "$(pg_config --sharedir)/extension/postgis.control"
 (cd backend && mvn package)
 ```
 
-**使用本机 PostgreSQL**。对已执行 000–008 脚本、已授权应用账号的实例，运行 `sh scripts/start-system.sh`，访问 [工作台](http://127.0.0.1:8080/)。默认连接 `127.0.0.1:5432/map_matching_workbench`，用户名 `mm_workbench_app`。可通过 `GIS_DB_URL`、`GIS_DB_USER`、`GIS_DB_PASSWORD` 覆盖连接参数。首次运行生成独立底图加密文件 `.runtime/basemap-key`，请私下备份。按 Ctrl+C 仅停止后端。本模式不管理数据库进程，不执行初始化或示例导入。
+**使用本机 PostgreSQL**。对已执行 000–009 脚本、已授权应用账号的实例，运行 `sh scripts/start-system.sh`，访问 [工作台](http://127.0.0.1:8080/)。默认连接 `127.0.0.1:5432/map_matching_workbench`，用户名 `mm_workbench_app`。可通过 `GIS_DB_URL`、`GIS_DB_USER`、`GIS_DB_PASSWORD` 覆盖连接参数。首次运行生成独立底图加密文件 `.runtime/basemap-key`，请私下备份。按 Ctrl+C 仅停止后端。本模式不管理数据库进程，不执行初始化或示例导入。
 
 **可选的独立测试实例**。以下 Python 启停、账号和样本管理命令仅用于独立实例。
 
@@ -64,7 +95,7 @@ ls "$(pg_config --sharedir)/extension/postgis.control"
 python3 scripts/workbench.py start
 ```
 
-打开 [地图匹配工作台](http://127.0.0.1:5174/)。首次启动会在 `.local/workbench/` 创建独立 PostgreSQL 实例，初始化 `map_matching_workbench` 的表和索引，再启动后端。无需手工执行 SQL。请预留本机端口 5174 和 55440。
+打开 [MapLab](http://127.0.0.1:5174/)。首次启动会在 `.local/workbench/` 创建独立 PostgreSQL 实例，初始化 `map_matching_workbench` 的表和索引，再启动后端。无需手工执行 SQL。请预留本机端口 5174 和 55440。
 
 已有前端依赖和完整 Maven 缓存时，可以将上面两条构建命令换成离线版本。
 
@@ -81,7 +112,7 @@ python3 scripts/workbench.py start
 python3 scripts/workbench.py example
 ```
 
-1. 刷新页面，选择「上海黄浦 · 路口转弯（模拟 · 240 点）」。先缩小地图，让路口周围约 1 公里的街区可见。点击「图层」左侧的下载图标，用当前视口或框选范围下载 OSM 路网。等待入库完成，定位轨迹，将进度拖到第 **33 / 240** 点。没有路网时可以回放，但没有匹配候选。
+1. 刷新页面，选择「上海黄浦 · 路口转弯（模拟 · 240 点）」。先缩小地图，让路口周围约 1 公里的街区可见。点击「图层」右侧的下载图标，用当前视口或框选范围下载 OSM 路网。等待入库完成，定位轨迹，将进度拖到第 **33 / 240** 点。没有路网时可以回放，但没有匹配候选。
 2. 搜索半径设为 60 米，连续点数设为 1，点击「应用并重算」。观察距离最近的道路。
 3. 保持其他参数不变，将连续点数改成 4，再次重算。历史路网快照中，选中道路会从龙门路变为金陵中路。更新路网或调整其他参数后结果可能不同。
 4. 点击「重新开始」观察转弯。橙点表示原始位置，蓝色虚线圈表示搜索半径，绿色道路为选中结果，红色道路为其他候选。点击道路可查看属性，轨迹重叠时按住 Shift 点击。
@@ -97,7 +128,7 @@ python3 scripts/workbench.py example
 121.4750300,31.2300100,2026-12-20T02:00:01Z
 ```
 
-点击「导入 TXT」，保存后可在轨迹列表重新选择。每条轨迹最多 20,000 个有效点。试点范围外需要先下载对应道路。点击「图层」左侧的下载图标，选择视口或框选范围，确认后从 Overpass 下载入库。按点、线、面展开选择子类，默认只下载道路。转向限制作为道路规则单独勾选。下载后在「图层」菜单开启显示。该操作会向外部服务发送选区和类别，按类别入库。已有本机库请依次执行 [007](db/007_map_features.sql) 和 [008](db/008_feature_geometry.sql)，给应用账号授予新表的 SELECT、INSERT、UPDATE 权限。
+点击「导入 TXT」，保存后可在轨迹列表重新选择。每条轨迹最多 20,000 个有效点。试点范围外需要先下载对应道路。点击「图层」右侧的下载图标，选择视口或框选范围，确认后从 Overpass 下载入库。按点、线、面展开选择子类，默认只下载道路。转向限制作为道路规则单独勾选。下载后在「图层」菜单开启显示。该操作会向外部服务发送选区和类别，按类别入库。已有本机库请依次执行 [007](db/007_map_features.sql) 和 [008](db/008_feature_geometry.sql)，给应用账号授予新表的 SELECT、INSERT、UPDATE 权限。
 
 ### 5. 给轨迹点标注参考道路
 
@@ -129,8 +160,9 @@ python3 scripts/workbench.py example
 | [006](db/006_point_annotations.sql) | 保存人工标注及其与具体道路的关联和几何快照 |
 | [007](db/007_map_features.sql) | 交通设施、驾车服务和转向限制的分类点位、原始标签和空间索引 |
 | [008](db/008_feature_geometry.sql) | 保留原有点位，扩展类别并支持线和单环面 |
+| [009](db/009_esri_basemap.sql) | 为已有底图密钥表增加 Esri 支持 |
 
-如需在已有 PostgreSQL 实例手动建库，使用有建库权限的账号在 DataGrip 连接维护库 `postgres`，开启自动提交，单独执行 [000](db/000_create_database.sql)。已有同名库时跳过此步。随后切换到 `map_matching_workbench`，使用 psql 按顺序执行 001–008，这些文件含 psql 专用命令。手动建库不会创建应用账号或配置权限。默认启动脚本管理项目自己的独立实例，无需预先手工建库。
+如需在已有 PostgreSQL 实例手动建库，使用有建库权限的账号在 DataGrip 连接维护库 `postgres`，开启自动提交，单独执行 [000](db/000_create_database.sql)。已有同名库时跳过此步。随后切换到 `map_matching_workbench`，使用 psql 按顺序执行 001–009，这些文件含 psql 专用命令。手动建库不会创建应用账号或配置权限。默认启动脚本管理项目自己的独立实例，无需预先手工建库。
 
 ## 日常开发
 

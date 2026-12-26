@@ -4,12 +4,14 @@ import OSM from 'ol/source/OSM.js'
 import XYZ from 'ol/source/XYZ.js'
 import { basemapKey } from '../api/basemaps.js'
 import { mountProvider } from '../map/providerMap.js'
+import { EsriImagery } from '../map/esriImagery.js'
 import { GoogleImagery } from '../map/googleImagery.js'
 
 export function useBasemap({ getMap, roadLayer, roadNames, roadStyle, imageryRoadStyle, showRoads }) {
   const basemapKind = ref('street')
-  const providers = { google: 'Google 卫星影像', amap: '高德地图', baidu: '百度地图' }
+  const providers = { esri: 'Esri 世界影像', google: 'Google 卫星影像', amap: '高德地图', baidu: '百度地图' }
   const keyHelp = {
+    esri: 'https://developers.arcgis.com/documentation/security-and-authentication/api-key-authentication/',
     google: 'https://developers.google.com/maps/documentation/tile/get-api-key',
     amap: 'https://lbs.amap.com/api/javascript-api-v2/prerequisites',
     baidu: 'https://lbs.baidu.com/apiconsole/key',
@@ -21,7 +23,7 @@ export function useBasemap({ getMap, roadLayer, roadNames, roadStyle, imageryRoa
   const providerMode = ref('street')
   const localHybrid = () => basemapKind.value === 'baidu' && providerMode.value === 'hybrid'
   const providerStatus = ref('idle')
-  let googleSource
+  let satelliteSource
   let previousKind = 'street'
   const tileFailed = ref(false)
   const streetSource = new OSM({ wrapX: false })
@@ -43,9 +45,9 @@ export function useBasemap({ getMap, roadLayer, roadNames, roadStyle, imageryRoa
   const backdrop = new TileLayer({ source: streetSource, preload: 0 })
   function showBasemap(kind) {
     tileFailed.value = false
-    backdrop.setSource(kind === 'google' ? googleSource : kind === 'imagery' ? imagerySource : streetSource)
+    backdrop.setSource(['google', 'esri'].includes(kind) ? satelliteSource : kind === 'imagery' ? imagerySource : streetSource)
     backdrop.setVisible(kind !== 'none')
-    roadLayer.setStyle(kind === 'imagery' || kind === 'google' ? imageryRoadStyle : roadStyle)
+    roadLayer.setStyle(['imagery', 'google', 'esri'].includes(kind) ? imageryRoadStyle : roadStyle)
   }
 
   function clearProvider() {
@@ -57,8 +59,8 @@ export function useBasemap({ getMap, roadLayer, roadNames, roadStyle, imageryRoa
     securityCode.value = ''
     providerKey.value = ''
     providerStatus.value = 'idle'
-    googleSource?.dispose()
-    googleSource = undefined
+    satelliteSource?.dispose()
+    satelliteSource = undefined
   }
 
   function providerFailed() {
@@ -91,11 +93,13 @@ export function useBasemap({ getMap, roadLayer, roadNames, roadStyle, imageryRoa
     const provider = basemapKind.value
     let credentials
     if (method === 'PUT') {
-      const valid = /^[A-Za-z0-9_-]{1,256}$/
+      const valid = provider === 'esri' ? /^[A-Za-z0-9._-]{1,2048}$/ : /^[A-Za-z0-9_-]{1,256}$/
       credentials = { key: providerKey.value.trim() }
       if (provider === 'amap') credentials.securityCode = securityCode.value.trim()
       if (!Object.values(credentials).every(value => valid.test(value))) {
-        keyError.value = '请检查密钥格式。'
+        keyError.value = provider === 'esri'
+          ? '请从 ArcGIS 直接复制完整密钥，保留点号和下划线，不要加入空格或反斜杠。'
+          : '请检查密钥格式。'
         return
       }
     }
@@ -109,7 +113,7 @@ export function useBasemap({ getMap, roadLayer, roadNames, roadStyle, imageryRoa
       saved.value = Boolean(credentials)
     } catch {
       if (!keyDialog.value.open) keyDialog.value.showModal()
-      keyError.value = '无法读写本机数据库中的密钥，请检查服务后重试。'
+      keyError.value = '无法读写数据库中的密钥，请检查服务后重试。'
       return
     } finally {
       keyBusy.value = false
@@ -130,7 +134,7 @@ export function useBasemap({ getMap, roadLayer, roadNames, roadStyle, imageryRoa
 
   function enableProvider(provider, key, code) {
     providerStatus.value = 'loading'
-    if (provider !== 'google') {
+    if (provider === 'amap' || provider === 'baidu') {
       const map = getMap()
       map.getView().setRotation(0)
       providerMap = mountProvider(mapFrame.value, map, { provider, key, securityCode: code }, status => {
@@ -140,19 +144,19 @@ export function useBasemap({ getMap, roadLayer, roadNames, roadStyle, imageryRoa
       })
       return
     }
-    const source = new GoogleImagery(key)
-    googleSource = source
+    const source = provider === 'esri' ? new EsriImagery(key) : new GoogleImagery(key)
+    satelliteSource = source
     source.on('change', () => {
-      if (source !== googleSource) return
+      if (source !== satelliteSource) return
       if (source.getState() === 'error') {
         providerFailed()
       } else if (source.getState() === 'ready' && providerStatus.value === 'loading') {
         providerStatus.value = 'ready'
-        showBasemap('google')
+        showBasemap(provider)
       }
     })
     source.on('tileloaderror', () => {
-      if (source === googleSource) tileFailed.value = true
+      if (source === satelliteSource) tileFailed.value = true
     })
   }
 

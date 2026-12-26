@@ -34,7 +34,7 @@ public class BasemapKeyController {
         if (!host.matches("(127\\.0\\.0\\.1|localhost)(:[0-9]+)?")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        if (!List.of("google", "amap", "baidu").contains(provider)) throw Rules.bad("未知底图");
+        if (!List.of("google", "amap", "baidu", "esri").contains(provider)) throw Rules.bad("未知底图");
     }
 
     @GetMapping

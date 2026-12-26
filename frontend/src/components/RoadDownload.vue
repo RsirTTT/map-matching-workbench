@@ -17,7 +17,7 @@
       </fieldset>
       <button type="button" class="button secondary" :disabled="busy" @click="viewport">取当前视口</button>
       <button type="button" class="button secondary" :disabled="busy" :aria-pressed="choosing" @click="draw">框选范围</button>
-      <button class="button primary" title="下载 OSM 地图数据并写入本机数据库" type="button" :disabled="choosing || busy || !allowed || !selected.length" @click="download">
+      <button class="button primary" title="下载 OSM 地图数据并写入数据库" type="button" :disabled="choosing || busy || !allowed || !selected.length" @click="download">
         {{ busy ? '正在下载…' : '下载并入库' }}
       </button>
     </div>
@@ -162,7 +162,7 @@ async function download() {
     } catch (error) {
       if (poll.signal.aborted) return
       const errorText = error.status === 502 && error.message === '请求失败（502）'
-        ? '网关未返回详情，请确认本机后端已启动后重试' : error.message
+        ? '网关未返回详情，请确认后端服务已启动后重试' : error.message
       results.value.push({ ...item, error: errorText })
     } finally {
       poll.abort()

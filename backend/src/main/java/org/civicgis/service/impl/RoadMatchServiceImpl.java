@@ -39,7 +39,7 @@ public class RoadMatchServiceImpl implements RoadMatchService {
         Coordinate current = window.get(window.size() - 1);
         var rows = roads.matchingRoads(searchBounds(window));
         if (rows.size() > 2000) throw Rules.bad("匹配窗口中的路网过密");
-        return evaluate(input, current, window, rows.stream().map(this::toRoad).toList());
+        return evaluate(input, current, window, rows.stream().map(row -> toRoad(row, json)).toList());
     }
 
     private Rules.Bbox searchBounds(List<Coordinate> window) {
@@ -78,7 +78,7 @@ public class RoadMatchServiceImpl implements RoadMatchService {
                 candidates, evaluated.pointsUsed(), searchArea);
     }
 
-    private LoadedRoad toRoad(RoadLinkEntity row) {
+    static LoadedRoad toRoad(RoadLinkEntity row, JsonMapper json) {
         JsonNode geometry = json.readTree(row.geometryJson());
         var coordinates = new ArrayList<Coordinate>();
         for (JsonNode pair : geometry.path("coordinates")) {

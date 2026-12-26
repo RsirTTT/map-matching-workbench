@@ -64,6 +64,21 @@ public final class RoadMatcher {
         }
     }
 
+    record Snap(Match match, int segment, double fraction, long node) {}
+
+    // 路径规划需要保留投影落在哪一小段。恰好落在路口时直接使用共享节点。
+    Snap snap(Coordinate point, long virtualNode) {
+        var nearby = candidates(project(point));
+        if (nearby.isEmpty()) return null;
+        Candidate best = nearby.get(0);
+        long node = best.fraction == 0 ? best.edge.from : best.fraction == 1 ? best.edge.to : virtualNode;
+        return new Snap(toMatch(best), best.edge.index, best.fraction, node);
+    }
+
+    double meters(Coordinate a, Coordinate b) {
+        return project(a).distance(project(b));
+    }
+
     public Evaluation matchCurrent(List<Coordinate> points) {
         List<State> previous = List.of();
         List<State> evaluated = List.of();

@@ -60,3 +60,18 @@ test('图层详情展示代表点、实际几何量及转向关系', async () =>
   assert.equal(turn.title, '禁止左转')
   assert.deepEqual(turn.rows.at(-1), ['途经','node/19'])
 })
+
+test('点线面样式独立调整，默认样式可恢复', async () => {
+  const { defaultStyle, overlayStyle, layerStroke, groups } = await import('../src/map/osmFeatures.js')
+  const [point, line, area] = groups.map(group => group.items[0])
+  const dot = overlayStyle(point.name, { ...defaultStyle(point), color: '#ff5500', size: 8 })(null, 3)
+  assert.equal(dot.getImage().getRadius(), 8)
+  assert.equal(dot.getImage().getFill().getColor(), '#ff5500')
+  assert.equal(defaultStyle(point).size, 5)
+  const stroke = layerStroke({ ...defaultStyle(line), dashed: true, size: 4 })
+  assert.equal(stroke.getWidth(), 4)
+  assert.deepEqual(stroke.getLineDash(), [12, 6])
+  const polygon = overlayStyle(area.name, { ...defaultStyle(area), transparency: 50, border: '#223344' })
+  assert.equal(polygon.getFill().getColor(), area.color + '80')
+  assert.equal(polygon.getStroke().getColor(), '#223344')
+})

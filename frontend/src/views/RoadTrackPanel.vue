@@ -1,10 +1,15 @@
 <template>
-  <h1 class="app-title">
+  <header class="app-title">
     <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
       <path d="M2 5 9 2l6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17" />
     </svg>
-    地图匹配工作台
-  </h1>
+    <h1>MapLab</h1>
+    <nav aria-label="工作模式">
+      <button type="button" :aria-pressed="!planning" @click="planning = false">地图匹配</button>
+      <button type="button" :aria-pressed="planning" :disabled="annotating || fileBusy || historyBusy || !!progress"
+        :title="annotating ? '请先退出人工标注' : undefined" @click="enterPlanning">路线规划</button>
+    </nav>
+  </header>
   <div v-if="fileBusy || historyError || fileError || badRowCount || roadError" class="notices" role="status">
     <span v-if="fileBusy">读取中 · {{ fileName }} · {{ pointCount }} 点</span>
     <span v-if="historyError">{{ historyError }}</span>
@@ -13,11 +18,12 @@
     <span v-if="roadError">{{ roadError }} <button class="link-button" type="button" @click="loadRoads">重试</button></span>
   </div>
   <main class="track-grid">
-    <CivicMap ref="map" :evaluation-errors="report?.errors" @inspect-error="pauseAndSeek" :annotating="annotating" :marked-roads="markedRoads" :marked-range="markedRange"
+    <CivicMap ref="map" :route="planning ? planner.route : null" @route-point="planner.pick" @rules-imported="planner.invalidate" :evaluation-errors="report?.errors" @inspect-error="pauseAndSeek" :annotating="annotating" :marked-roads="markedRoads" :marked-range="markedRange"
       @mark-road="panel?.toggleRoad($event)" :roads="roadCollection" @extent="viewportChanged($event, playing && followTrack)" @roads-imported="roadsImported" @track-select="startPlayback" />
-    <aside class="card side" aria-label="匹配调优与候选结果">
+    <aside class="card side" :aria-label="planning ? '路线规划' : '匹配调优与候选结果'">
       <div id="road-download-slot"></div>
-      <AnnotationPanel v-if="annotating" ref="panel" :track-id="selectedTrack" :point-no="currentPoint + 1"
+      <RoutePanel v-if="planning" :planner="planner" @download="map.openDownload()" />
+      <AnnotationPanel v-else-if="annotating" ref="panel" :track-id="selectedTrack" :point-no="currentPoint + 1"
         :total="pointCount" :samples="trackSamples" @range="showMarkedRange" @selection="markedRoads = $event" @lock="locked = $event"
         @move="inspectPoint" @exit="exitAnnotation" />
       <template v-else>
@@ -82,7 +88,15 @@
       </template>
     </aside>
   </main>
-  <footer class="console" aria-label="轨迹与回放">
+  <footer v-if="planning" class="console route-bar" aria-live="polite">
+    <template v-if="planner.route.result">
+      <strong>{{ (planner.route.result.meters / 1000).toFixed(3) }} 公里</strong>
+      <span>{{ planner.route.result.legs.length }} 个路段</span>
+      <button type="button" class="button secondary" @click="map.fitRoute()">查看全程</button>
+    </template>
+    <span v-else>{{ planner.route.busy ? '正在计算路线…' : 'OSM 路网 · 依次选择起点和终点，按距离规划' }}</span>
+  </footer>
+  <footer v-else class="console" aria-label="轨迹与回放">
     <div class="track-toolbar">
       <div class="track-picker">
         <label for="history">GPS 轨迹</label>
@@ -108,7 +122,7 @@
         <details v-if="!annotating" class="track-import" ref="importMenu" @keydown.esc="importMenu.open = false">
           <summary class="button secondary"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5" /></svg>导入 TXT</summary>
           <div class="import-body card">
-            <label>选择本机 TXT · 自动保存到本机数据库
+            <label>选择 TXT 文件 · 自动保存到数据库
               <input type="file" :disabled="annotating || fileBusy || historyBusy" accept=".txt,text/plain" @change="chooseFile" />
             </label>
             <p class="muted">UTF-8 · WGS84 · 每行填写经度、纬度，可附时间，用英文逗号分隔。保存文件名、有效坐标、时间和分段信息。</p>
@@ -154,6 +168,8 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import RoutePanel from '../components/RoutePanel.vue'
+import { useRoutePlan } from '../composables/useRoutePlan.js'
 import EvaluationPanel from '../components/EvaluationPanel.vue'
 import { useEvaluation } from '../composables/useEvaluation.js'
 import AnnotationPanel from '../components/AnnotationPanel.vue'
@@ -164,6 +180,8 @@ import { useRoadViewport } from '../composables/useRoadViewport.js'
 import { useTrackLibrary } from '../composables/useTrackLibrary.js'
 
 const map = ref(null)
+const planning = ref(false)
+const planner = useRoutePlan()
 const panel = ref(null)
 const annotating = ref(false)
 const locked = ref(false)
@@ -220,10 +238,16 @@ function moveTo(index) {
   else pauseAndSeek(index)
 }
 
+function enterPlanning() {
+  if (playing.value) togglePlayback()
+  planning.value = true
+}
+
 function roadsImported() {
+  planner.invalidate()
   clearEvaluation()
   refreshRoads()
-  if (!annotating.value && canPlay.value && !playing.value) seek(currentPoint.value)
+  if (!planning.value && !annotating.value && canPlay.value && !playing.value) seek(currentPoint.value)
 }
 
 onMounted(loadHistory)
@@ -238,6 +262,18 @@ onMounted(loadHistory)
   font-size: 1.1rem; letter-spacing: .04em; background: var(--paper); border-bottom: 1px solid var(--line);
 }
 .app-title svg { color: var(--accent); }
+.app-title h1 { font: inherit; font-weight: 650; }
+.app-title nav { display: flex; margin-left: 10px; background: #edf2f7; border-radius: 5px; padding: 3px; }
+.app-title nav button { font-size: .85rem; color: var(--muted); background: transparent; border: 0; border-radius: 3px; padding: 5px 12px; }
+.app-title nav [aria-pressed=true] { background: var(--accent); color: white; }
+.route-bar { display: flex; align-items: center; gap: 12px; font-size: .85rem; padding: 10px 16px; min-height: 56px; }
+.route-bar strong { color: var(--accent); font-size: 1rem; }
+.route-bar button { margin-left: auto; }
+@media (max-width: 480px) {
+  .app-title { padding: 8px; gap: 4px; font-size: .94rem; flex-wrap: wrap; }
+  .app-title nav { margin-left: auto; }
+  .app-title nav button { padding: 5px 7px; }
+}
 .console { background: var(--paper); border-top: 1px solid var(--line); z-index: 2; }
 .track-toolbar { padding-block: 9px; background: #f8fafc; }
 .track-picker, .file-tools { display: flex; align-items: center; gap: 10px; white-space: nowrap; }

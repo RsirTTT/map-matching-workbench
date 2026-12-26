@@ -44,10 +44,31 @@
 
     <select id="matchingRoads" resultMap="roadLink">
         SELECT osm_way_id AS id, name, COALESCE(oneway, '') AS direction, osm_node_ids, ST_AsGeoJSON(geom, 7) AS geometry_json
+        <include refid="motorRoads"/>
+        ORDER BY osm_way_id LIMIT 2001
+    </select>
+    <sql id="motorRoads">
         FROM civic.road_link
         WHERE ST_Intersects(geom, ST_MakeEnvelope(#{extent.west}, #{extent.south}, #{extent.east}, #{extent.north}, 4326))
           AND highway ~ '^((motorway|trunk|primary|secondary|tertiary)(_link)?|residential|unclassified|living_street|service)$'
           AND (osm_tags->>'area') IS DISTINCT FROM 'yes'
-        ORDER BY osm_way_id LIMIT 2001
+    </sql>
+
+    <select id="routingRoads" resultMap="roadLink">
+        SELECT osm_way_id AS id, name, COALESCE(osm_tags->>'oneway:motorcar', oneway,
+          CASE WHEN osm_tags->>'junction' = 'roundabout' OR highway='motorway' THEN 'yes' ELSE 'no' END) AS direction,
+          osm_node_ids, ST_AsGeoJSON(geom, 7) AS geometry_json
+        <include refid="motorRoads"/>
+          AND COALESCE(osm_tags->>'motorcar',osm_tags->>'motor_vehicle',osm_tags->>'vehicle',
+                       osm_tags->>'access','yes') NOT IN ('no','private')
+        ORDER BY osm_way_id LIMIT 5001
+    </select>
+
+    <select id="turnRules" resultType="string">
+        SELECT jsonb_build_object('tags',osm_tags,'members',members)::text
+        FROM civic.map_feature
+        WHERE category='restriction' AND ST_Intersects(geom,
+          ST_MakeEnvelope(#{extent.west}, #{extent.south}, #{extent.east}, #{extent.north}, 4326))
+        LIMIT 5001
     </select>
 </mapper>

@@ -15,3 +15,9 @@ export async function basemapKey(provider, method = 'GET', credentials) {
 export function requestGoogleSession(url, config) {
   return fetch(url, { ...config, signal: AbortSignal.timeout(15000) })
 }
+
+export async function checkEsriTile(url, signal) {
+  const result = await fetch(url, { signal, redirect: 'error' })
+  // ArcGIS 授权失败也可能返回 HTTP 200 和 JSON。
+  return result.ok && result.headers.get('content-type')?.startsWith('image/')
+}

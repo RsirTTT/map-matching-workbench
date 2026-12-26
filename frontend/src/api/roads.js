@@ -26,3 +26,7 @@ export function getDownloadProgress(id, signal) {
 export function listMapFeatures(category, bounds, signal) {
   return api('/map-features?' + query({ category, bbox: bounds.join(',') }), { signal })
 }
+
+export function planRoute({ start, end, algorithm, maxRoutes, strategy }, signal) {
+  return api('/routes', { method: 'POST', body: { start, end, algorithm, maxRoutes, strategy }, signal })
+}

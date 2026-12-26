@@ -55,7 +55,10 @@ public class BasemapKeyServiceImpl implements BasemapKeyService {
 
     @Override
     public void save(String provider, BasemapCredentials input) {
-        if (!valid(input.key()) || ("amap".equals(provider) ? !valid(input.securityCode()) : input.securityCode() != null)) {
+        boolean validKey = "esri".equals(provider)
+                ? input.key() != null && input.key().matches("[A-Za-z0-9._-]{1,2048}")
+                : valid(input.key());
+        if (!validKey || ("amap".equals(provider) ? !valid(input.securityCode()) : input.securityCode() != null)) {
             throw Rules.bad("请检查底图密钥格式");
         }
         byte[] nonce = new byte[12];

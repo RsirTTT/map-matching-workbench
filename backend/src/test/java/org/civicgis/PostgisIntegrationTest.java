@@ -91,13 +91,22 @@ class PostgisIntegrationTest {
     @Test
     @org.springframework.transaction.annotation.Transactional
     void basemapKeysRoundTripAndRotateIndependently() {
-        for (String name : java.util.List.of("google", "baidu", "amap")) {
+        for (String name : java.util.List.of("google", "baidu", "amap", "esri")) {
             var value = new BasemapCredentials("example-" + name, name.equals("amap") ? "example-code" : null);
             keys.save(name, value);
             assertThat(keys.load(name).getBody()).isEqualTo(value);
             assertThat(keys.load(name).getHeaders().getCacheControl()).contains("no-store");
             assertThat(jdbc.sql("SELECT position(convert_to(:key, 'UTF8') in ciphertext) FROM civic.basemap_key WHERE provider=:provider")
                     .param("key", value.key()).param("provider", name).query(Integer.class).single()).isZero();
+        }
+        var longKey = new BasemapCredentials("example.._" + "x".repeat(300) + ".end", null);
+        keys.save("esri", longKey);
+        assertThat(keys.load("esri").getBody()).isEqualTo(longKey);
+        assertThatThrownBy(() -> keys.save("google", longKey))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        for (String invalid : java.util.List.of("bad key", "bad\\_key", "x".repeat(2049))) {
+            assertThatThrownBy(() -> keys.save("esri", new BasemapCredentials(invalid, null)))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         }
         var replacement = new BasemapCredentials("updated", null);
         keys.save("google", replacement);
@@ -363,5 +372,37 @@ class PostgisIntegrationTest {
             assertThat(downloads.store(batch, job, id).unchanged()).isOne();
             assertThat(downloads.features(box,id)).contains("Polygon","way/11").doesNotContain("way/12");
         }
+    }
+
+    @Autowired org.civicgis.service.RouteService routes;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void routeFromDatabase() {
+        String data = """
+                {"osm3s":{"timestamp_osm_base":"2026-01-01T00:00:00Z"},"elements":[
+                  {"type":"way","id":101,"tags":{"name":"甲路","highway":"primary","oneway":"yes"},
+                   "nodes":[1,2],"geometry":[{"lon":10,"lat":20},{"lon":10.001,"lat":20}]},
+                  {"type":"way","id":102,"tags":{"name":"乙路","highway":"secondary"},
+                   "nodes":[2,3],"geometry":[{"lon":10.001,"lat":20},{"lon":10.001,"lat":20.001}]}]}
+                """;
+        var job = new RoadDownload.Job(java.util.UUID.randomUUID());
+        downloads.store(data.getBytes(java.nio.charset.StandardCharsets.UTF_8),job);
+        var a = new RoadMatch.Sample(10.0002,20.0);
+        var b = new RoadMatch.Sample(10.001,20.0008);
+        var request = new org.civicgis.dto.Route.Request(a,b);
+        assertThat(routes.plan(request).legs()).extracting("name").containsExactly("甲路","乙路");
+        assertThatThrownBy(() -> routes.plan(new org.civicgis.dto.Route.Request(b,a)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        String turn = """
+                {"osm3s":{"timestamp_osm_base":"2026-01-01T00:00:00Z"},"elements":[
+                 {"type":"relation","id":99,"tags":{"type":"restriction","restriction":"no_left_turn"},
+                  "members":[{"type":"way","ref":101,"role":"from"},
+                  {"type":"node","ref":2,"role":"via","lon":10.001,"lat":20},
+                  {"type":"way","ref":102,"role":"to"}]}]}
+                """;
+        downloads.store(turn.getBytes(java.nio.charset.StandardCharsets.UTF_8),job,"restriction");
+        assertThatThrownBy(() -> routes.plan(request))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
     }
 }

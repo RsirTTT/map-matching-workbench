@@ -1,4 +1,4 @@
-"""Run Map Matching Workbench and its independent integration database on this machine."""
+"""Run MapLab and its independent integration database on this machine."""
 
 import argparse
 import getpass
@@ -123,6 +123,7 @@ def provision(database, role):
     psql(database, "-f", "db/006_point_annotations.sql")
     psql(database, "-f", "db/007_map_features.sql")
     psql(database, "-f", "db/008_feature_geometry.sql")
+    psql(database, "-f", "db/009_esri_basemap.sql")
 
     if query("postgres", f"SELECT 1 FROM pg_roles WHERE rolname = '{role}'") != "1":
         psql("postgres", "-c", f"CREATE ROLE {role} LOGIN")
@@ -167,7 +168,7 @@ def start():
     pid = backend_pid()
     if pid is not None:
         if roads_ready():
-            print(f"Map Matching Workbench is running at {BASE_URL}/ (PID {pid})")
+            print(f"MapLab is running at {BASE_URL}/ (PID {pid})")
             return
         raise RuntimeError("The running backend failed the PostGIS health check")
     if not JAR.is_file():
@@ -191,11 +192,11 @@ def start_backend(env):
             try:
                 if roads_ready():
                     PID_FILE.write_text(str(process.pid))
-                    print(f"Map Matching Workbench ready at {BASE_URL}/")
+                    print(f"MapLab ready at {BASE_URL}/")
                     return
             except URLError:
                 sleep(0.2)
-        raise RuntimeError(f"Map Matching Workbench did not become ready: {RUN / 'backend.log'}")
+        raise RuntimeError(f"MapLab did not become ready: {RUN / 'backend.log'}")
     except BaseException:
         if process.poll() is None:
             process.terminate()
@@ -239,7 +240,7 @@ def configure_password():
 
 def datagrip(password=None):
     if not postgres_running() or backend_pid() is None:
-        raise RuntimeError("Start the local Map Matching Workbench before enabling a shared DataGrip login")
+        raise RuntimeError("Start the local MapLab before enabling a shared DataGrip login")
     if password is None and APP_PASSWORD_FILE.exists():
         password = stored_app_password()
     elif password is None:
